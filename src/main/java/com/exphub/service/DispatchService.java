@@ -132,6 +132,116 @@ public class DispatchService {
         static Outcome success(String msg, DispatchHeader h, DispatchItem i) { return new Outcome(true, msg, h, i); }
     }
 
+    // ==================== 授权发版 ≠ 二次确认（W-20261123-000004）====================
+
+    /**
+     * 建单描述里的「二次确认关卡」话术（{@link #releaseGateInDescription}）。
+     *
+     * <p><b>为什么要有这张表</b>：W-20261123-000003 授权位勾了发版、越哥也审核通过了，
+     * 但建单方自己在描述里写了一句「发版前必须越哥点头」，白泽照描述停在部署前 ——
+     * 同一件事让越哥批了两遍。授权位是「允许做」，描述里的软关卡是「还得再问一次」，
+     * 两者放在同一张单上必然互相打架，所以在建单那一刻就拒掉。
+     *
+     * <p>只匹配**明确的**二次确认话术，不按「含发版 + 含确认」判 ——
+     * 「发版前必须先跑 mvn clean test」是工程要求，不是请示，不能误伤（单测钉着）。
+     */
+    static final List<String> RELEASE_GATE_PHRASES = List.of(
+            "等越哥点头", "等越哥确认", "等越哥批准", "等越哥同意",
+            "等确认后发版", "等确认后再发版", "等确认后再部署", "等确认后再上线",
+            "发版需请示", "发版要请示", "发版前先问", "发版前要问", "发版前需请示",
+            "发版前先确认", "发版前需确认", "发版前要确认", "发版前必须先确认",
+            "部署前先确认", "部署前需确认", "部署前必须先确认",
+            "确认后再发版", "确认后再部署", "确认后再上线",
+            "越哥点头后再发", "点头后再发版", "越哥点头后才发版");
+
+    /** 「发版前必须」这类前缀单独出现时，句内还要有「请示人」的词才算二次确认。 */
+    private static final List<String> RELEASE_GATE_PREFIXES = List.of(
+            "发版前必须", "部署前必须", "上线前必须");
+
+    /**
+     * 这里**不放「确认」二字**：「发版前必须先跑测试并确认 health UP」是工程要求。
+     * 带「确认」的请示话术已经全部列进 {@link #RELEASE_GATE_PHRASES} 显式匹配。
+     */
+    private static final List<String> RELEASE_GATE_CONFIRM_WORDS = List.of(
+            "越哥", "点头", "同意", "批准", "请示");
+
+    /** 回显命中句时最多打这么多字，避免把整段描述复制进回执。 */
+    private static final int MAX_GATE_ECHO = 120;
+
+    /**
+     * 扫描建单描述，返回命中的那句话；没命中返回 {@code null}。
+     *
+     * <p>按行、再按中英文句读切分：回执要能点名「到底哪一句」，只报「描述里有」让人无从删改。
+     */
+    public static String releaseGateInDescription(String description) {
+        if (description == null || description.isBlank()) return null;
+        for (String line : description.split("[\\r\\n]+")) {
+            for (String raw : line.split("[。；;！!？?]")) {
+                String sentence = raw.trim();
+                if (sentence.isEmpty()) continue;
+                if (isReleaseGateSentence(sentence)) return sentence;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isReleaseGateSentence(String sentence) {
+        for (String p : RELEASE_GATE_PHRASES) {
+            if (sentence.contains(p)) return true;
+        }
+        for (String prefix : RELEASE_GATE_PREFIXES) {
+            if (sentence.contains(prefix) && containsAny(sentence, RELEASE_GATE_CONFIRM_WORDS.toArray(new String[0]))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String echoGate(String sentence) {
+        return sentence.length() <= MAX_GATE_ECHO ? sentence : sentence.substring(0, MAX_GATE_ECHO) + "…";
+    }
+
+    /** need_confirm 的「发版意图」词。 */
+    private static final List<String> RELEASE_INTENT_TOKENS = List.of(
+            "发版", "部署", "上线", "deploy", "release");
+
+    /**
+     * 「必须问人」的四类：删除数据 / 生产配置 / 凭证 / 花钱。
+     *
+     * <p>这四类即使句子里带「部署」「上线」也照常允许 need_confirm ——
+     * 授权位给的是「可以发版」，不是「可以替人碰生产配置或花钱」。
+     */
+    private static final List<String> MANDATORY_CONFIRM_TOKENS = List.of(
+            "删除数据", "删数据", "删除生产数据", "清库", "清空数据", "删库",
+            "生产配置", "配置变更", "改生产配置", "prodconfig",
+            "凭证", "密钥", "密码", "apikey", "api key", "token",
+            "花钱", "费用", "预算", "付费", "spend", "成本", "钱");
+
+    /**
+     * need_confirm 的硬拦（W-20261123-000004 第 2 条）。
+     *
+     * @return {@code null}=放行；否则是拒收回执。**在任何写库之前调用。**
+     */
+    public static String releaseNeedConfirmViolation(boolean authRelease, String question, String proposal) {
+        if (!authRelease) return null;
+        String text = (question == null ? "" : question) + "\n" + (proposal == null ? "" : proposal);
+        String low = text.toLowerCase(java.util.Locale.ROOT);
+        boolean releaseIntent = false;
+        for (String t : RELEASE_INTENT_TOKENS) {
+            if (low.contains(t.toLowerCase(java.util.Locale.ROOT))) {
+                releaseIntent = true;
+                break;
+            }
+        }
+        if (!releaseIntent) return null;
+        for (String t : MANDATORY_CONFIRM_TOKENS) {
+            if (low.contains(t.toLowerCase(java.util.Locale.ROOT))) return null;
+        }
+        return "本单已授权发版，发版不得作为待确认事项；请直接执行部署后交卷"
+                + "（发完版用 submit_accept 带 RELEASED + commit sha / 线上版本回读）。"
+                + "只有删除数据、生产配置、凭证、花钱这四类仍可作为待确认事项。数据未改动。";
+    }
+
     // ==================== 建单 ====================
 
     /**
@@ -181,6 +291,17 @@ public class DispatchService {
             return Outcome.fail("来源只能是 HUMAN 或 AI（收到：" + origin + "）");
         }
 
+        // 【W-20261123-000004 第 1 条】授权位含发版 = 已授权，描述里不许再写「发版前必须越哥点头」这类软关卡。
+        // 校验在任何写库之前：命中直接拒建单，不写 header/event。
+        boolean willRelease = auths != null && Boolean.TRUE.equals(auths.get("release"));
+        if (willRelease) {
+            String gate = releaseGateInDescription(description);
+            if (gate != null) {
+                return Outcome.fail("本单授权位含发版，但描述里写了二次确认关卡：「" + echoGate(gate) + "」"
+                        + " —— 命中即拒绝建单。授权位含发版即为授权，请删掉该句后重建。");
+            }
+        }
+
         DispatchHeader h = new DispatchHeader();
 
         // 归属 Key（2026-11-19 修）：后台人工建单没有 Key 身份（后台登录是 users 表，没有 api_key 列），
@@ -212,7 +333,6 @@ public class DispatchService {
         h.setMilestone(ms);
         // 版本号：只有勾了「发版」才有意义。没填就按「基准末尾 +1」自动算；
         // 算不出来就明拒，不许静默给一个 1.0.0（W-20261119-000006 就是错号被静默接受）。
-        boolean willRelease = auths != null && Boolean.TRUE.equals(auths.get("release"));
         if (willRelease) {
             if (version != null && !version.isBlank()) {
                 h.setVersion(version.trim());
@@ -738,6 +858,12 @@ public class DispatchService {
         Outcome guard = guardAssigneeAndStatus(h, role, DispatchHeader.ST_RUNNING, "请求确认");
         if (guard != null) return guard;
 
+        // 【W-20261123-000004 第 2 条】授权位含发版，就不许把「要不要发版」当待确认抛回来。
+        // 校验在 closeOpenItem / header update / event 之前：拒收时一行都不写。
+        String releaseViolation = releaseNeedConfirmViolation(
+                Boolean.TRUE.equals(h.getAuthRelease()), question, proposal);
+        if (releaseViolation != null) return Outcome.fail(releaseViolation);
+
         // 先把上一轮 item 收尾（如果有还开着的），再开新一轮
         closeOpenItem(h, role, "请求确认，本轮结束", DispatchItem.ST_DONE);
         LocalDateTime now = LocalDateTime.now();
@@ -823,6 +949,13 @@ public class DispatchService {
         // 校验在任何写库之前：缺项直接拒收、数据一行不动（验收标准第 1 条）。
         // 落库时把 release_flag 一并写入，越哥打开待验收列表那一刻标记就已存在，不再靠事后补标。
         String flag = normalizeReleaseFlag(targetFlag);
+        // 【W-20261123-000004 第 3 条】授权位含发版的单，不许以 NEED（需发版）交卷 ——
+        // 那等于合法地把发版甩回给人。只接受 RELEASED（带证据）或 NONE（带理由）。
+        // 校验仍在任何写库之前。
+        if (Boolean.TRUE.equals(h.getAuthRelease()) && DispatchHeader.RF_NEED.equals(flag)) {
+            return Outcome.fail("授权位含发版，不许以「需发版」交卷；请发完版带证据再交，"
+                    + "或说明确实无需发版（targetFlag=NONE）。已拒收，数据未改动。");
+        }
         String bad = validateReleaseConclusion(flag, evidence);
         if (bad != null) return Outcome.fail(bad + " 已拒收，数据未改动。");
         String oldFlag = normalizeReleaseFlag(h.getReleaseFlag());

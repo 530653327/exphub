@@ -149,7 +149,11 @@ exphub:
   #          （未标记·待补）+怎么验」两列；详情页展示发版证据 + 「证据不符·打回」（VERIFYING→RUNNING，
   #          独立 RELEASE_RECHECK 事件留痕，不动四态）；events 只读接口输出 evidence；带上 000017 的
   #          dispatch_event.evidence 迁移。工具数 50 / 参数 217 不变（复用 targetFlag + evidence）。
-  version: 2.5.20
+  # 2.5.21 = 授权位含发版即授权，三处硬拦二次确认（W-20261123-000004）：
+  #          ① dispatch_create 描述命中「发版前必须越哥点头」等软关卡 → 拒建单并回显命中句；
+  #          ② dispatch_act need_confirm 在授权发版的单上问发版/部署/上线 → 拒（删除数据/生产配置/凭证/花钱四类豁免）；
+  #          ③ submit_accept 在授权发版的单上只接受 RELEASED/NONE，NEED 一律拒收。全部校验在任何写库之前。
+  version: 2.5.21
   # 工具统计口径（2026-11-19 加）
   tool-stats:
     # 不写逐次埋点的工具（逗号分隔）。改这里就同时影响「是否写 call_logs」与「零调用清单」，
