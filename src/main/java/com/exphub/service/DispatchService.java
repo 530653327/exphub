@@ -111,6 +111,13 @@ public class DispatchService {
     private com.exphub.mapper.DispatchEventMapper eventMapper;
 
     /**
+     * 全局设置（自动审核开关，W-20261126-000003）。
+     * {@code required=false}：手工构造的单测没有它也能跑，取不到开关一律按「关闭」处理。
+     */
+    @Autowired(required = false)
+    private com.exphub.mapper.DispatchSettingMapper settingMapper;
+
+    /**
      * 项目（发版取号要读 current_version）。
      * {@code required=false}：手工构造的单测没有它也能跑，只是取号会明确报「无基准」。
      */
@@ -322,9 +329,16 @@ public class DispatchService {
         h.setOrderNo(nextOrderNo());
         h.setOrigin(human ? DispatchHeader.ORIGIN_HUMAN : DispatchHeader.ORIGIN_AI);
         h.setCreator(creator.trim());
-        h.setCreatedAt(LocalDateTime.now());
-        // 人建单在后台可直接过审进 READY；AI 建单一律先到 REVIEWING，没有第二条出口
-        h.setStatus(DispatchHeader.ST_REVIEWING);
+        LocalDateTime now = LocalDateTime.now();
+        h.setCreatedAt(now);
+        // 自动审核开关（W-20261126-000003）：打开时建单即过审进 READY（越哥在后台开了开关＝授权系统代审）；
+        // 关闭时保持原流程 —— 一律先到 REVIEWING，等人工审核。开关是全局的，HUMAN / AI 建单都受它管。
+        boolean autoApprove = isAutoApprove();
+        h.setStatus(autoApprove ? DispatchHeader.ST_READY : DispatchHeader.ST_REVIEWING);
+        if (autoApprove) {
+            h.setReviewer(AUTO_REVIEWER);
+            h.setReviewedAt(now);
+        }
         h.setTitle(title.trim());
         h.setDescription(description);
         h.setAssignee(assignee.trim());
@@ -347,7 +361,7 @@ public class DispatchService {
                 h.setVersionBasis(b.basis());
             }
         }
-        h.setUpdatedAt(LocalDateTime.now());
+        h.setUpdatedAt(now);
 
         java.util.Map<String, Boolean> a = auths == null ? java.util.Map.of() : auths;
         h.setAuthModifyCode(flag(a, "modifyCode"));
@@ -368,12 +382,19 @@ public class DispatchService {
         recordEvent(h.getOrderNo(), DispatchEvent.EV_CREATE, null, DispatchHeader.ST_REVIEWING,
                 h.getCreator(), human ? DispatchEvent.ACTOR_HUMAN : DispatchEvent.ACTOR_AI,
                 ms == null ? null : "里程碑：" + ms, h.getCreatedAt());
-        log.info("DispatchService.create: order={}, origin={}, creator={}, assignee={}, ownerKey={}",
-                h.getOrderNo(), h.getOrigin(), h.getCreator(), h.getAssignee(), maskKey(h.getApiKey()));
+        // 自动审核也要留一条 REVIEW_PASS，否则流水里看不到「谁审的」——
+        // 审核动作由越哥开的开关代劳，actor 记「自动审核」、类型 SYSTEM，与人工审核区分开。
+        if (autoApprove) {
+            recordEvent(h.getOrderNo(), DispatchEvent.EV_REVIEW_PASS, DispatchHeader.ST_REVIEWING,
+                    DispatchHeader.ST_READY, AUTO_REVIEWER, DispatchEvent.ACTOR_SYSTEM,
+                    "自动审核开关开启，系统代审（建单即待接单）", now);
+        }
+        log.info("DispatchService.create: order={}, origin={}, creator={}, assignee={}, ownerKey={}, autoApprove={}",
+                h.getOrderNo(), h.getOrigin(), h.getCreator(), h.getAssignee(), maskKey(h.getApiKey()), autoApprove);
         String versionNote = willRelease
                 ? "。发版版本 " + h.getVersion() + "（" + h.getVersionBasis() + "）"
                 : "";
-        return Outcome.success("已建单 " + h.getOrderNo() + "（状态：待审核）"
+        return Outcome.success("已建单 " + h.getOrderNo() + "（状态：" + (autoApprove ? "待接单·自动审核" : "待审核") + "）"
                 + ownerNote(human, h.getApiKey(), ownerAutoFilled) + versionNote, h, null);
     }
 
@@ -1395,6 +1416,11 @@ public class DispatchService {
      */
     public static final String HUMAN_OPERATOR = "越哥";
 
+    /** 全局设置键：自动审核开关。值 "1" = 开，"0" / 行缺失 = 关（默认关，不误伤老流程）。 */
+    public static final String SETTING_AUTO_APPROVE = "auto_approve";
+    /** 自动审核时写进 reviewer 的标识 —— 明示「不是越哥本人逐单点的」，便于审计。 */
+    public static final String AUTO_REVIEWER = "自动审核";
+
     /**
      * 后台建单时可选的被指派对象（哨兵）。
      *
@@ -1432,6 +1458,43 @@ public class DispatchService {
                 DispatchHeader.ST_READY, HUMAN_OPERATOR, DispatchEvent.ACTOR_HUMAN, note, now);
         log.info("DispatchService.approve: order={} 已审核通过 → READY", orderNo);
         return Outcome.success("已审核通过，单子进入「待接单」，哨兵可以接了。", get(orderNo), null);
+    }
+
+    /**
+     * 自动审核开关当前是否开启（W-20261126-000003）。
+     * 读不到配置（升级空窗 / 单测手工构造没注入 mapper）一律按「关闭」处理 ——
+     * 绝不能把「不知道」当成「开启」，否则会在没人授权的情况下跳过人工审核闸门。
+     */
+    public boolean isAutoApprove() {
+        if (settingMapper == null) return false;
+        com.exphub.entity.DispatchSetting s = settingMapper.selectById(SETTING_AUTO_APPROVE);
+        return s != null && "1".equals(s.getSettingValue());
+    }
+
+    /**
+     * 切换自动审核开关。只有后台网页这一条写入口，MCP 侧没有任何开关动作。
+     * 行不存在就插入（升级空窗兜底），存在就只改 setting_value / updated_at。
+     */
+    public Outcome setAutoApprove(boolean enabled) {
+        if (settingMapper == null) {
+            return Outcome.fail("派单设置不可用，无法切换自动审核开关");
+        }
+        String val = enabled ? "1" : "0";
+        LocalDateTime now = LocalDateTime.now();
+        int rows = settingMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<com.exphub.entity.DispatchSetting>()
+                .eq("setting_key", SETTING_AUTO_APPROVE)
+                .set("setting_value", val)
+                .set("updated_at", now));
+        if (rows == 0) {
+            com.exphub.entity.DispatchSetting s = new com.exphub.entity.DispatchSetting();
+            s.setSettingKey(SETTING_AUTO_APPROVE);
+            s.setSettingValue(val);
+            s.setUpdatedAt(now);
+            settingMapper.insert(s);
+        }
+        return Outcome.success(enabled
+                ? "已开启自动审核：之后新建的单直接进入「待接单」，无需人工审核"
+                : "已关闭自动审核：之后新建的单进入「待审核」，需人工点通过", null, null);
     }
 
     /** 审核驳回：REVIEWING → CANCELLED。要重提就新建一张，不要在旧单上改 —— 审核绑的是当时那份内容。 */

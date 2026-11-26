@@ -107,6 +107,7 @@ public class DispatchController extends BaseController {
         model.addAttribute("to", w.to());
         model.addAttribute("size", w.size());
         model.addAttribute("pageSizes", DispatchService.PAGE_SIZE_CHOICES);
+        model.addAttribute("autoApprove", dispatchService.isAutoApprove());
         model.addAttribute("active", "dispatch");
         return "dispatch/list";
     }
@@ -262,6 +263,13 @@ public class DispatchController extends BaseController {
                           RedirectAttributes ra) {
         flash(ra, dispatchService.approve(orderNo, note));
         return "redirect:/dispatch/" + orderNo;
+    }
+
+    /** 自动审核总开关（W-20261126-000003）：只在这一条后台路由写，MCP 侧无任何开关动作。 */
+    @PostMapping("/auto-approve")
+    public String autoApprove(@RequestParam boolean enabled, RedirectAttributes ra) {
+        flash(ra, dispatchService.setAutoApprove(enabled));
+        return "redirect:/dispatch";
     }
 
     @PostMapping("/reject-review")
@@ -519,6 +527,7 @@ public class DispatchController extends BaseController {
         Map<String, String> m = new LinkedHashMap<>();
         m.put(DispatchEvent.ACTOR_HUMAN, "人");
         m.put(DispatchEvent.ACTOR_AI, "助手");
+        m.put(DispatchEvent.ACTOR_SYSTEM, "系统");
         return m;
     }
 

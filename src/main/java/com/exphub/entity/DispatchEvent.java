@@ -44,6 +44,8 @@ public class DispatchEvent {
     // ===== actor_type：前端按这个区分人和助手 =====
     public static final String ACTOR_HUMAN = "HUMAN";
     public static final String ACTOR_AI = "AI";
+    /** 系统自动动作（自动审核开关代越哥审核）：既非本人点、也非 AI 助手，单列一类（W-20261126-000003） */
+    public static final String ACTOR_SYSTEM = "SYSTEM";
 
     @TableId(type = IdType.AUTO)
     private Long id;

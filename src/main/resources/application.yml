@@ -153,7 +153,11 @@ exphub:
   #          ① dispatch_create 描述命中「发版前必须越哥点头」等软关卡 → 拒建单并回显命中句；
   #          ② dispatch_act need_confirm 在授权发版的单上问发版/部署/上线 → 拒（删除数据/生产配置/凭证/花钱四类豁免）；
   #          ③ submit_accept 在授权发版的单上只接受 RELEASED/NONE，NEED 一律拒收。全部校验在任何写库之前。
-  version: 2.5.21
+  # 2.5.22 = 后台派单列表加自动审核总开关（W-20261126-000003）：
+  #          新增 dispatch_setting 键值表（auto_approve，默认 0 关闭）；越哥在列表页点开关切换；
+  #          打开后 dispatchService.create 建单直接落 READY（HUMAN/AI 都生效）并补一条 SYSTEM 代审的
+  #          REVIEW_PASS 事件，reviewer 标「自动审核」；关闭时行为与改动前完全一致。工具数 50 不变。
+  version: 2.5.22
   # 工具统计口径（2026-11-19 加）
   tool-stats:
     # 不写逐次埋点的工具（逗号分隔）。改这里就同时影响「是否写 call_logs」与「零调用清单」，
