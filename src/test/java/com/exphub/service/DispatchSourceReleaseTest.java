@@ -109,7 +109,7 @@ class DispatchSourceReleaseTest {
     @DisplayName("submit_accept 不带发版结论 → 拒收，header/item/event 一行不动")
     void submitAcceptWithoutReleaseConclusionRejectedZeroWrite() {
         DispatchService.Outcome out = service.submitAccept(
-                "W-20261121-000099", "烛龙", "做完了", "详细过程", null, null, "k");
+                "W-20261121-000099", "烛龙", "做完了", "文档回填：无 —— 本轮只读核查，未改动任何文档", null, null, "k");
         assertFalse(out.ok(), out.message());
         assertTrue(out.message().contains("发版结论"), out.message());
         assertTrue(out.message().contains("数据未改动"), out.message());
@@ -122,7 +122,7 @@ class DispatchSourceReleaseTest {
     @DisplayName("submit_accept RELEASED 缺 commit → 拒收，数据零写入")
     void submitAcceptReleasedMissingCommitRejected() {
         DispatchService.Outcome out = service.submitAccept(
-                "W-20261121-000099", "烛龙", "做完了", "详细过程",
+                "W-20261121-000099", "烛龙", "做完了", "文档回填：无 —— 本轮只读核查，未改动任何文档",
                 "RELEASED", "线上版本 3.5.12 已核对", "k");
         assertFalse(out.ok(), out.message());
         assertTrue(out.message().contains("commit sha"), out.message());
@@ -135,7 +135,7 @@ class DispatchSourceReleaseTest {
     void submitAcceptWithConclusionPersistsFlagAndEvent() {
         String ev = "commit 387cf14 / 线上 ping 回读 3.5.12 / health UP";
         DispatchService.Outcome out = service.submitAccept(
-                "W-20261121-000099", "烛龙", "做完了", "详细过程", "RELEASED", ev, "k");
+                "W-20261121-000099", "烛龙", "做完了", "文档回填：无 —— 本轮只读核查，未改动任何文档", "RELEASED", ev, "k");
         assertTrue(out.ok(), out.message());
 
         ArgumentCaptor<UpdateWrapper> uw = ArgumentCaptor.forClass(UpdateWrapper.class);
@@ -145,13 +145,17 @@ class DispatchSourceReleaseTest {
                 "SET 的状态值是 VERIFYING：" + uw.getValue().getParamNameValuePairs());
 
         ArgumentCaptor<DispatchEvent> ec = ArgumentCaptor.forClass(DispatchEvent.class);
-        verify(eventMapper, times(2)).insert(ec.capture());
+        verify(eventMapper, times(3)).insert(ec.capture());
         DispatchEvent releaseEv = ec.getAllValues().stream()
                 .filter(e -> DispatchEvent.EV_RELEASE_FLAG.equals(e.getEventType())).findFirst().orElseThrow();
         assertEquals("RELEASED", releaseEv.getToStatus());
         assertEquals(ev, releaseEv.getEvidence(), "证据原文随提交落库");
         assertEquals("烛龙", releaseEv.getActor());
         assertEquals(DispatchEvent.ACTOR_AI, releaseEv.getActorType());
+        DispatchEvent backfillEv = ec.getAllValues().stream()
+                .filter(e -> DispatchEvent.EV_DOC_BACKFILL.equals(e.getEventType())).findFirst().orElseThrow();
+        assertEquals("文档回填：无 —— 本轮只读核查，未改动任何文档", backfillEv.getEvidence());
+        assertEquals(DispatchEvent.ACTOR_AI, backfillEv.getActorType());
     }
 
     // ===== ③ 列表文案同源 =====

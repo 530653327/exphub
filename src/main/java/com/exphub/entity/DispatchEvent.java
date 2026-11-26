@@ -24,7 +24,7 @@ import java.time.LocalDateTime;
 @TableName("dispatch_event")
 public class DispatchEvent {
 
-    // ===== event_type（11 个，与状态转移矩阵一一对应）=====
+    // ===== event_type（与状态转移/留痕一一对应）=====
     public static final String EV_CREATE = "CREATE";
     public static final String EV_REVIEW_PASS = "REVIEW_PASS";
     public static final String EV_REVIEW_REJECT = "REVIEW_REJECT";
@@ -40,6 +40,12 @@ public class DispatchEvent {
     public static final String EV_RELEASE_FLAG = "RELEASE_FLAG";
     /** 发版证据核对打回：核对方发现 evidence 与 commit / 线上回读不一致，VERIFYING→RUNNING 并写原因（W-20261121-000018） */
     public static final String EV_RELEASE_RECHECK = "RELEASE_RECHECK";
+    /**
+     * 文档回填申报留痕（W-20261126-000004）：submit_accept 交卷正文里的「文档回填：...」申报，
+     * note 存申报性质、evidence 存申报原文（文档 ID 列表 / 「无」的理由），actor=哨兵/AI。
+     * 与 release_flag 四态正交，不新增 header 列。
+     */
+    public static final String EV_DOC_BACKFILL = "DOC_BACKFILL";
 
     // ===== actor_type：前端按这个区分人和助手 =====
     public static final String ACTOR_HUMAN = "HUMAN";

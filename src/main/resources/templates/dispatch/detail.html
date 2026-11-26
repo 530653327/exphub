@@ -108,6 +108,15 @@
                 <div th:if="${releaseEvidence == null or releaseEvidence == ''}" class="text-muted mb-2" style="font-size:0.82rem">
                     该单没有发版证据流水（历史单或仅元数据标记），按发版状态与改动本身核对。
                 </div>
+                <!-- 文档回填申报（W-20261126-000004）：交卷正文 text 里的申报原文，服务端已核对验证时间 -->
+                <div th:if="${docBackfill != null}" class="alert alert-light mb-2 py-2" style="font-size:0.85rem">
+                    <b>文档回填</b>（哨兵交卷申报，服务端已核对验证时间晚于本单接单时间）：
+                    <span th:text="${docBackfill.evidence}" style="white-space:pre-wrap"></span>
+                    <span class="text-muted" th:text="'（' + ${docBackfill.actor} + ' · ' + ${docBackfill.createdAt} + '）'"></span>
+                </div>
+                <div th:if="${docBackfill == null}" class="text-muted mb-2" style="font-size:0.82rem">
+                    该单没有文档回填申报流水（老单不回填数据），交卷时必须在正文写「文档回填：...」。
+                </div>
                 <!-- 发版证据核对打回：发现证据与 commit / 线上回读不一致 → 置回进行中并写原因，不改四态、留独立事件 -->
                 <form th:if="${order.status == 'VERIFYING'}" th:action="@{/dispatch/release-recheck}" method="post" class="mb-2"
                       onsubmit="return confirm('打回 = 发版证据不符，单子退回进行中让哨兵重交。确认？')">

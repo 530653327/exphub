@@ -159,6 +159,17 @@
         </div>
     </div>
 
+    <!-- 文档回填申报（W-20261126-000004）：交卷正文 text 里的申报原文 -->
+    <div class="text-xs font-medium opacity-55 px-1 mb-1.5">文档回填（交卷申报）</div>
+    <div th:if="${docBackfill != null}" class="card bg-base-200 shadow-sm mb-3">
+        <div class="card-body p-3.5 gap-0">
+            <div class="text-[11px] opacity-50 leading-relaxed mb-2">服务端已核对这些文档的验证时间晚于本单接单时间。</div>
+            <div class="pre-wrap text-sm leading-relaxed" th:text="${docBackfill.evidence}"></div>
+            <div class="text-[11px] opacity-50 mt-2" th:text="${docBackfill.actor} + ' · ' + ${docBackfill.createdAt}"></div>
+        </div>
+    </div>
+    <div th:if="${docBackfill == null}" class="text-[11px] opacity-50 px-1 mb-3">该单没有文档回填申报流水（老单不回填数据）。</div>
+
     <!-- ==================== 我要做什么 ==================== -->
     <div class="text-xs font-medium opacity-55 px-1 mt-5 mb-1.5">我要做什么</div>
 

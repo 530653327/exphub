@@ -197,6 +197,7 @@ public class MobileController {
         model.addAttribute("versionHint", dispatchService.suggestVersionInfo(h.getProjectId()));
         model.addAttribute("ballOwner", dispatchService.ballOwnerLabel(h));
         model.addAttribute("releaseFlagLabel", DispatchService.releaseFlagLabel(h.getReleaseFlag()));
+        model.addAttribute("docBackfill", dispatchService.latestDocBackfill(orderNo));
         return "m/dispatch-detail";
     }
 

@@ -5,8 +5,10 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.exphub.entity.DispatchHeader;
 import com.exphub.entity.DispatchEvent;
 import com.exphub.entity.DispatchItem;
+import com.exphub.entity.Doc;
 import com.exphub.mapper.DispatchHeaderMapper;
 import com.exphub.mapper.DispatchItemMapper;
+import com.exphub.mapper.DocMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,7 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 派单系统（替代已删除的协作信箱）。设计基线见 ExpHub #3308。
@@ -123,6 +129,13 @@ public class DispatchService {
      */
     @Autowired(required = false)
     private com.exphub.mapper.ProjectMapper projectMapper;
+
+    /**
+     * 文档回填核对（W-20261126-000004）：交卷申报的文档 ID 要查 docs 表看验证时间。
+     * {@code required=false}：手工构造的单测没有它也能跑，只在「无 —— 理由」路径不触发查库。
+     */
+    @Autowired(required = false)
+    private DocMapper docMapper;
 
     /**
      * 事件发布器（2026-11-19，用于「待验收 → 发邮件」）。
@@ -977,6 +990,22 @@ public class DispatchService {
             return Outcome.fail("授权位含发版，不许以「需发版」交卷；请发完版带证据再交，"
                     + "或说明确实无需发版（targetFlag=NONE）。已拒收，数据未改动。");
         }
+
+        // 【W-20261126-000004】文档回填申报硬拦：交卷正文 text 里必须有一段「文档回填：...」。
+        // 不新增工具参数（工具 50 / 参数 217 是红线 13，越哥明确选「从 text 解析」这条路）。
+        // 校验排在 validateReleaseConclusion 和 closeOpenItem 之前，缺项/核对不过零写入。
+        DocBackfillDecl decl = parseDocBackfill(body);
+        if (decl == null) {
+            return Outcome.fail("本单缺少文档回填申报，已拒收，数据未改动。请在交卷正文 text 里单独写一行："
+                    + "「文档回填：#3526,#3554」（列出本次改动让哪几篇文档过时）"
+                    + "或「文档回填：无 —— 本轮只读核查，未改动任何文档」（理由 ≥4 字）。");
+        }
+        if (decl.error() != null) {
+            return Outcome.fail(decl.error() + " 已拒收，数据未改动。");
+        }
+        String badDoc = verifyDocBackfill(decl, h);
+        if (badDoc != null) return Outcome.fail(badDoc + " 已拒收，数据未改动。");
+
         String bad = validateReleaseConclusion(flag, evidence);
         if (bad != null) return Outcome.fail(bad + " 已拒收，数据未改动。");
         String oldFlag = normalizeReleaseFlag(h.getReleaseFlag());
@@ -1001,6 +1030,13 @@ public class DispatchService {
         recordEvent(h.getOrderNo(), DispatchEvent.EV_RELEASE_FLAG,
                 oldFlag.isEmpty() ? null : oldFlag, flag,
                 role.trim(), DispatchEvent.ACTOR_AI, "提交验收时申报的发版结论", evidence, now);
+        // 文档回填留痕（W-20261126-000004）：申报原文（ID 列表 / 「无」+理由）进 evidence，
+        // 同事务落库，供后台详情页核对；不动 release_flag 四态、不新增 header 列。
+        recordEvent(h.getOrderNo(), DispatchEvent.EV_DOC_BACKFILL,
+                DispatchHeader.ST_RUNNING, DispatchHeader.ST_VERIFYING,
+                role.trim(), DispatchEvent.ACTOR_AI,
+                decl.none() ? "提交验收时申报：无文档回填" : "提交验收时申报的文档回填",
+                decl.raw(), now);
 
         DispatchItem it = newItem(h, role.trim(), DispatchItem.CMD_EXEC, true, concl, body,
                 DispatchItem.ST_DONE);
@@ -1053,6 +1089,108 @@ public class DispatchService {
             }
         }
         return null;
+    }
+
+    // ==================== 文档回填申报（W-20261126-000004）====================
+
+    /** 交卷正文里的一段「文档回填：...」申报。raw 是整行原文，落事件 evidence 供后台核对。 */
+    public record DocBackfillDecl(boolean none, List<Long> docIds, String reason, String raw, String error) {
+    }
+
+    /** 文档 ID 抽取：# 前缀可有，中英文逗号/空格分隔统一靠「抓数字」。 */
+    private static final Pattern DOC_BACKFILL_ID = Pattern.compile("#?(\\d+)");
+
+    /**
+     * 从交卷正文解析「文档回填：」申报行。返回 null=没有申报行（调用方拒收）；
+     * 返回对象带 error=格式不对（「无」理由不足 / ID 解析不出）。
+     * 只认显式前缀，不做「正文里出现『文档』二字」的宽匹配。
+     */
+    static DocBackfillDecl parseDocBackfill(String content) {
+        if (content == null || content.isBlank()) return null;
+        for (String line : content.split("[\\r\\n]+")) {
+            String s = line.strip();
+            String prefix = null;
+            if (s.startsWith("文档回填：")) prefix = "文档回填：";
+            else if (s.startsWith("文档回填:")) prefix = "文档回填:";
+            if (prefix == null) continue;
+            String rest = s.substring(prefix.length()).strip();
+            if (rest.isEmpty()) {
+                return new DocBackfillDecl(false, List.of(), null, s,
+                        "文档回填申报为空：写「文档回填：#3526,#3554」或「文档回填：无 —— 理由」");
+            }
+            // 「无」分支：理由 ≥4 字，口径同 NONE 发版理由
+            if (rest.startsWith("无")) {
+                String reason = rest.substring(1).strip();
+                String seps = " -—－=:：，,、\t";
+                int cut = 0;
+                while (cut < reason.length() && seps.indexOf(reason.charAt(cut)) >= 0) cut++;
+                reason = reason.substring(cut).strip();
+                if (reason.length() < 4) {
+                    return new DocBackfillDecl(true, List.of(), reason, s,
+                            "「文档回填：无」必须给理由（≥4 字），如「无 —— 本轮只读核查，未改动任何文档」");
+                }
+                return new DocBackfillDecl(true, List.of(), reason, s, null);
+            }
+            // ID 列表分支
+            LinkedHashSet<Long> ids = new LinkedHashSet<>();
+            Matcher m = DOC_BACKFILL_ID.matcher(rest);
+            while (m.find()) {
+                try { ids.add(Long.valueOf(m.group(1))); } catch (NumberFormatException ignored) { }
+            }
+            if (ids.isEmpty()) {
+                return new DocBackfillDecl(false, List.of(), null, s,
+                        "文档回填的 ID 解析不出：写「文档回填：#3526,#3554」（# 可有，中英文逗号/空格分隔）");
+            }
+            return new DocBackfillDecl(false, new ArrayList<>(ids), null, s, null);
+        }
+        return null;
+    }
+
+    /**
+     * 服务端核对申报的文档：每篇的 last_verified_at 必须晚于本单接单时间 accepted_at。
+     * 文档不存在、验证时间缺失或太早 → 返回逐条列明的错误文案；通过返回 null。
+     * 「无 —— 理由」只留痕不查库。
+     */
+    private String verifyDocBackfill(DocBackfillDecl decl, DispatchHeader h) {
+        if (decl.none()) return null;
+        if (docMapper == null) return "文档回填核对服务当前不可用（文档查询未注入），请稍后重试";
+        LocalDateTime accepted = h.getAcceptedAt();
+        if (accepted == null) return "本单没有接单时间（accepted_at），无法核对文档回填的验证时间";
+        List<String> bad = new ArrayList<>();
+        for (Long id : decl.docIds()) {
+            Doc doc = docMapper.selectById(id);
+            if (doc == null) {
+                bad.add("#" + id + "（库里查不到这篇文档）");
+                continue;
+            }
+            LocalDateTime verified = doc.getLastVerifiedAt();
+            if (verified == null || !verified.isAfter(accepted)) {
+                bad.add("#" + id + "《" + doc.getTitle() + "》验证时间 " + stampOf(verified)
+                        + "，不晚于本单接单时间 " + stampOf(accepted));
+            }
+        }
+        if (bad.isEmpty()) return null;
+        return "文档回填申报没通过服务端核对（验证时间必须晚于本单接单时间）：\n  - "
+                + String.join("\n  - ", bad)
+                + "\n请回填这些文档（刷新验证时间）后重新交卷，或改申报为「文档回填：无 —— 理由」。";
+    }
+
+    /** 时间展示：JDBC 的空格分隔与 LocalDateTime 的 T 分隔都统一成空格，null 明说未记录。 */
+    private static String stampOf(LocalDateTime t) {
+        return t == null ? "（未记录）" : t.toString().replace('T', ' ');
+    }
+
+    /**
+     * 只读：取该单最近一条文档回填申报原文（供后台详情页展示）。没有事件返回 null。
+     * 事件表为 null（手工构造的单测）时安静返回 null。
+     */
+    public DispatchEvent latestDocBackfill(String orderNo) {
+        if (eventMapper == null || orderNo == null) return null;
+        com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<DispatchEvent> q =
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<>();
+        q.eq("order_no", orderNo).eq("event_type", DispatchEvent.EV_DOC_BACKFILL)
+                .orderByDesc("created_at").orderByDesc("id").last("LIMIT 1");
+        return eventMapper.selectOne(q);
     }
 
     private static boolean containsAny(String low, String... tokens) {

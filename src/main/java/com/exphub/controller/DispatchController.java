@@ -134,6 +134,7 @@ public class DispatchController extends BaseController {
         model.addAttribute("ballOwner", DispatchService.statusLabel(h.getStatus()));
         model.addAttribute("releaseFlagLabel", DispatchService.releaseFlagLabel(h.getReleaseFlag()));
         model.addAttribute("releaseEvidence", dispatchService.latestReleaseEvidence(orderNo));
+        model.addAttribute("docBackfill", dispatchService.latestDocBackfill(orderNo));
         model.addAttribute("active", "dispatch");
         return "dispatch/detail";
     }

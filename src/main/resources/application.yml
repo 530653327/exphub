@@ -157,7 +157,7 @@ exphub:
   #          新增 dispatch_setting 键值表（auto_approve，默认 0 关闭）；越哥在列表页点开关切换；
   #          打开后 dispatchService.create 建单直接落 READY（HUMAN/AI 都生效）并补一条 SYSTEM 代审的
   #          REVIEW_PASS 事件，reviewer 标「自动审核」；关闭时行为与改动前完全一致。工具数 50 不变。
-  version: 2.5.22
+  version: 2.5.23
   # 工具统计口径（2026-11-19 加）
   tool-stats:
     # 不写逐次埋点的工具（逗号分隔）。改这里就同时影响「是否写 call_logs」与「零调用清单」，

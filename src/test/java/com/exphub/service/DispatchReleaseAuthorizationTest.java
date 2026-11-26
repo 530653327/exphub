@@ -166,7 +166,7 @@ class DispatchReleaseAuthorizationTest {
     @DisplayName("授权发版的单 submit_accept(targetFlag=NEED) → 拒，header/item/event 一行不动")
     void submitAcceptRejectsNeedWhenAuthorized() {
         DispatchService.Outcome out = service.submitAccept(
-                "W-20261123-000099", "烛龙", "代码改完了", "详细过程",
+                "W-20261123-000099", "烛龙", "代码改完了", "文档回填：无 —— 本轮只读核查，未改动任何文档",
                 "NEED", "目标 3.5.25，先 mvn clean test 再 deploy", "k");
         assertFalse(out.ok(), out.message());
         assertTrue(out.message().contains("不许以「需发版」交卷"), out.message());
@@ -180,12 +180,12 @@ class DispatchReleaseAuthorizationTest {
     @DisplayName("授权发版的单 RELEASED（带齐证据）/ NONE（带理由）照常收")
     void submitAcceptAllowsReleasedAndNoneWhenAuthorized() {
         DispatchService.Outcome released = service.submitAccept(
-                "W-20261123-000099", "烛龙", "已发版", "详细过程",
+                "W-20261123-000099", "烛龙", "已发版", "文档回填：无 —— 本轮只读核查，未改动任何文档",
                 "RELEASED", "commit 387cf14 / 线上 ping 回读 3.5.25 / health UP", "k");
         assertTrue(released.ok(), released.message());
 
         DispatchService.Outcome none = service.submitAccept(
-                "W-20261123-000099", "烛龙", "纯文档", "详细过程",
+                "W-20261123-000099", "烛龙", "纯文档", "文档回填：无 —— 本轮只读核查，未改动任何文档",
                 "NONE", "纯文档改动，无版本号", "k");
         assertTrue(none.ok(), none.message());
     }
@@ -195,7 +195,7 @@ class DispatchReleaseAuthorizationTest {
     void submitAcceptNeedStillAllowedWithoutAuth() {
         when(headerMapper.selectOne(any(QueryWrapper.class))).thenAnswer(inv -> runningOrder(false));
         DispatchService.Outcome out = service.submitAccept(
-                "W-20261123-000099", "烛龙", "待发版", "详细过程",
+                "W-20261123-000099", "烛龙", "待发版", "文档回填：无 —— 本轮只读核查，未改动任何文档",
                 "NEED", "目标 3.5.25，先 mvn clean test 再 deploy", "k");
         assertTrue(out.ok(), out.message());
     }
