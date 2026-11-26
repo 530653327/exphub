@@ -90,6 +90,8 @@ public class DispatchService {
             // 2026-11-19 W-20261119-000010：应龙是第 12 个角色，加角色时漏了这张表，
             // 派单按 role=yinglong 查「指派给谁」一直落空（W-20261119-000007 卡在待接单）。
             java.util.Map.entry("yinglong", "应龙"),
+            // 2026-11-26：蛟龙（项目 33 天津中医药大学校友会）上岗，别名与 ASSIGNABLE_ROLES 同步加。
+            java.util.Map.entry("jiaolong", "蛟龙"),
             java.util.Map.entry("yuege", "越哥"),
             java.util.Map.entry("human", "越哥"));
 
@@ -1567,7 +1569,7 @@ public class DispatchService {
      */
     public static final List<String> ASSIGNABLE_ROLES = List.of(
             "白泽", "烛龙", "貔貅", "睚眦", "麒麟", "凤凰",
-            "重明鸟", "九尾狐", "帝江", "穷奇", "陆吾", "饕餮", "应龙");
+            "重明鸟", "九尾狐", "帝江", "穷奇", "陆吾", "饕餮", "应龙", "蛟龙");
 
     /**
      * 审核通过：REVIEWING → READY。
