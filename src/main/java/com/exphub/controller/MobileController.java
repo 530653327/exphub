@@ -59,6 +59,10 @@ public class MobileController {
     @Autowired
     private DispatchService dispatchService;
 
+    /** 批量动作（W-20261128-000018）：与 PC 共用 DispatchBatchService，逐单独立事务。 */
+    @Autowired
+    private com.exphub.service.DispatchBatchService batchService;
+
     @Autowired
     private com.exphub.service.ProjectService projectService;
 
@@ -234,6 +238,21 @@ public class MobileController {
             flash(ra, out);
         }
         return "redirect:/m/dispatch/" + orderNo;
+    }
+
+    /**
+     * 批量动作（W-20261128-000018）：与 PC 端共用 {@link DispatchBatchService}，
+     * 逐单调用既有单条动作，一张失败不影响其它单。
+     */
+    @PostMapping("/dispatch/batch")
+    public String dispatchBatch(@RequestParam String action,
+                                @RequestParam(name = "orderNos", required = false) List<String> orderNos,
+                                @RequestParam(required = false) String reason,
+                                @RequestParam(required = false) String returnTo,
+                                RedirectAttributes ra) {
+        com.exphub.service.DispatchBatchService.BatchResult r = batchService.run(action, orderNos, reason);
+        ra.addFlashAttribute(r.success() > 0 ? "success" : "error", r.receipt());
+        return "redirect:" + com.exphub.service.DispatchBatchService.safeReturnTo(returnTo, "/m/dispatch");
     }
 
     @PostMapping("/dispatch/create")

@@ -76,8 +76,17 @@
            th:href="@{/m/dispatch(status='CANCELLED', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">已取消</a>
     </div>
 
+    <!-- 全选当前页（2026-11-28）：只选本页已渲染的单，不跨页。切筛选 / 翻页后页面重渲染，勾选自然清空。 -->
+    <label class="flex items-center gap-2 text-xs opacity-60 mb-1.5" th:if="${!orders.isEmpty()}">
+        <input type="checkbox" id="m-batch-all" class="checkbox checkbox-sm"> 全选当前页
+    </label>
+
     <div class="flex flex-col gap-2">
-        <a th:each="o : ${orders}" class="card bg-base-200 shadow-sm tap" th:href="@{'/m/dispatch/' + ${o.orderNo}}">
+        <div class="flex items-start gap-2" th:each="o : ${orders}">
+            <input type="checkbox" class="batch-pick checkbox checkbox-sm mt-4 shrink-0"
+                   form="m-batch-form" name="orderNos" th:value="${o.orderNo}"
+                   th:attr="data-status=${o.status}" th:title="'选中 ' + ${o.orderNo}">
+            <a class="card bg-base-200 shadow-sm tap flex-1 min-w-0" th:href="@{'/m/dispatch/' + ${o.orderNo}}">
             <div class="card-body p-3.5 gap-0">
                 <div class="flex items-start gap-2">
                     <div class="flex-1 min-w-0 text-[15px] font-semibold leading-snug" th:text="${o.title}">标题</div>
@@ -106,7 +115,8 @@
                           th:text="'怎么验：' + ${T(com.exphub.service.DispatchService).releaseVerifyHint(o.releaseFlag)}">怎么验</span>
                 </div>
             </div>
-        </a>
+            </a>
+        </div>
     </div>
 
     <!-- 翻页：唯一实现在 fragments/dispatch-pager.html（与 PC 端共用，可被测试真实渲染） -->
@@ -129,6 +139,126 @@
         审核 / 验收 / 取消只能在这页（和 PC 后台）做，MCP 里没有这些动作 —— 闸门在人手里。
     </div>
 </div>
+
+<!-- 批量操作条（2026-11-28 W-20261128-000018）：手机屏小，四个动作收进一个下拉，不铺四个按钮。
+     底部给 dock 让位，位置与 install-hint 同一口径。 -->
+<form id="m-batch-form" method="post" th:action="@{/m/dispatch/batch}"
+      class="m-batch-bar" hidden>
+    <input type="hidden" name="returnTo" id="m-batch-return" value="">
+    <div class="flex items-center gap-2">
+        <div class="text-xs shrink-0">已选 <b id="m-batch-count">0</b> 单</div>
+        <select id="m-batch-action" class="select select-sm select-bordered flex-1 bg-base-100 border-base-300"
+                aria-label="批量动作">
+            <option value="APPROVE" data-label="审核通过" data-need-status="REVIEWING">批量审核通过</option>
+            <option value="VERIFY_PASS" data-label="验收通过" data-need-status="VERIFYING">批量验收通过</option>
+            <option value="VERIFY_REJECT" data-label="验收驳回" data-need-status="VERIFYING"
+                    data-need-reason="1" data-danger="1">批量验收驳回</option>
+            <option value="CANCEL" data-label="取消整单" data-need-live="1"
+                    data-need-reason="1" data-danger="1">批量取消整单</option>
+        </select>
+    </div>
+    <div class="flex items-center gap-2 mt-2">
+        <input type="text" id="m-batch-reason" name="reason" autocomplete="off"
+               class="input input-sm flex-1 bg-base-100 border-base-300"
+               placeholder="取消原因 / 驳回理由（这两个动作必填）">
+        <button type="button" id="m-batch-submit" class="btn btn-sm btn-primary shrink-0">执行</button>
+    </div>
+    <div id="m-batch-hint" class="text-[11px] opacity-60 mt-1.5"></div>
+</form>
+
+<script>
+(function () {
+    // 与 PC 端同一套规则：前端只负责「选中 → 提示 → 确认 → 提交」，状态校验和事务在服务端。
+    var form = document.getElementById('m-batch-form');
+    if (!form) { return; }
+    var all = document.getElementById('m-batch-all');
+    var actionSel = document.getElementById('m-batch-action');
+    var reason = document.getElementById('m-batch-reason');
+    var submit = document.getElementById('m-batch-submit');
+    var returnInput = document.getElementById('m-batch-return');
+    var hint = document.getElementById('m-batch-hint');
+    var LIVE = ['DRAFT', 'REVIEWING', 'READY', 'RUNNING', 'CONFIRMING', 'VERIFYING'];
+
+    function picks() {
+        return Array.prototype.slice.call(document.querySelectorAll('.batch-pick'));
+    }
+    function selected() {
+        return picks().filter(function (c) { return c.checked; });
+    }
+    function opt() {
+        return actionSel.options[actionSel.selectedIndex];
+    }
+    function hit(sel) {
+        var need = opt().getAttribute('data-need-status');
+        var live = opt().getAttribute('data-need-live');
+        return sel.filter(function (c) {
+            var st = c.getAttribute('data-status') || '';
+            return need ? st === need : (live ? LIVE.indexOf(st) >= 0 : false);
+        });
+    }
+    function refresh() {
+        var sel = selected();
+        var n = sel.length;
+        document.getElementById('m-batch-count').textContent = n;
+        form.hidden = n === 0;
+        document.body.classList.toggle('batch-on', n > 0);
+        if (all) {
+            all.checked = picks().length > 0 && n === picks().length;
+            all.indeterminate = n > 0 && n < picks().length;
+        }
+        hint.textContent = n === 0 ? '' : '当前动作匹配 ' + hit(sel).length + ' / ' + n + ' 单';
+    }
+    picks().forEach(function (c) { c.addEventListener('change', refresh); });
+    if (all) {
+        all.addEventListener('change', function () {
+            picks().forEach(function (c) { c.checked = all.checked; });
+            refresh();
+        });
+    }
+    actionSel.addEventListener('change', refresh);
+    submit.addEventListener('click', function () {
+        var sel = selected();
+        if (!sel.length) { alert('请先勾选要处理的单。'); return; }
+        var o = opt();
+        var label = o.getAttribute('data-label');
+        var m = hit(sel);
+        var skip = sel.length - m.length;
+        if (!m.length) {
+            alert('选中的单里没有可以「' + label + '」的单（状态不匹配）。');
+            return;
+        }
+        if (o.getAttribute('data-need-reason') && !reason.value.trim()) {
+            alert('「' + label + '」必须填写统一原因/理由。');
+            reason.focus();
+            return;
+        }
+        var msg = '将「' + label + '」' + m.length + ' 单';
+        if (skip > 0) { msg += '\n另有 ' + skip + ' 单状态不匹配，会被跳过。'; }
+        if (o.getAttribute('data-danger')) { msg += '\n\n这是有代价的动作，确定执行？'; }
+        if (!confirm(msg)) { return; }
+        returnInput.value = location.pathname + location.search;
+        form.submit();
+    });
+    refresh();
+})();
+</script>
+
+<style>
+.m-batch-bar {
+    position: fixed;
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: calc(var(--dock-h) + env(safe-area-inset-bottom) + 0.75rem);
+    z-index: 55;
+    padding: 0.75rem 0.875rem;
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    border: 1px solid var(--color-base-300);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+}
+.m-batch-bar[hidden] { display: none; }
+body.batch-on .page { padding-bottom: 10rem; }
+</style>
 
 <nav th:replace="~{m/layout :: tabbar('dispatch')}"></nav>
 <th:block th:replace="~{m/layout :: pwa}"></th:block>

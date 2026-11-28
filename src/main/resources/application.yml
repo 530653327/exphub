@@ -157,7 +157,11 @@ exphub:
   #          新增 dispatch_setting 键值表（auto_approve，默认 0 关闭）；越哥在列表页点开关切换；
   #          打开后 dispatchService.create 建单直接落 READY（HUMAN/AI 都生效）并补一条 SYSTEM 代审的
   #          REVIEW_PASS 事件，reviewer 标「自动审核」；关闭时行为与改动前完全一致。工具数 50 不变。
-  version: 2.5.23
+  # 2.5.24 = 后台派单列表加多选框 + 批量状态操作（W-20261128-000018）：
+  #          每行前置 checkbox（PC 表格 / 手机卡片），勾选后批量执行四个既有动作
+  #          （审核通过 / 验收通过 / 验收驳回 / 取消整单），逐单走 DispatchService 单条 @Transactional，
+  #          一张失败只跳过那张。没有 setStatus；参数层不合格整批不执行。工具数 50 不变。
+  version: 2.5.24
   # 工具统计口径（2026-11-19 加）
   tool-stats:
     # 不写逐次埋点的工具（逗号分隔）。改这里就同时影响「是否写 call_logs」与「零调用清单」，

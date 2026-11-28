@@ -9,6 +9,15 @@
     .toolbar .chip {border-color: var(--line-strong); color: var(--text-mute);}
     .toolbar .chip.active {background: var(--brand); border-color: var(--brand); color:#fff;}
     .toolbar .chip.active .dot {box-shadow: 0 0 0 2px rgba(255,255,255,.55);}
+    /* 批量操作条（2026-11-28）：勾选后固定在底部浮出，不占列表宽度。
+       不用 position:sticky —— 表格横向滚动时 sticky 会跟着跑，fixed 更稳。 */
+    .batch-col {width:36px;text-align:center;}
+    .batch-bar {position:fixed;left:252px;right:0;bottom:0;z-index:1030;display:flex;align-items:center;
+        flex-wrap:wrap;gap:10px;padding:10px 18px;background:var(--card,#fff);
+        border-top:1px solid var(--line-strong,#dee2e6);box-shadow:0 -6px 18px rgba(15,23,42,.08);}
+    .batch-bar[hidden] {display:none;}
+    body.batch-on .main-content {padding-bottom:84px;}
+    @media (max-width: 991px) {.batch-bar {left:0;}}
     </style>
 </head>
 <body>
@@ -46,8 +55,8 @@
             </div>
         </div>
 
-        <div th:if="${success}" class="alert alert-success" th:text="${success}"></div>
-        <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+        <div th:if="${success}" class="alert alert-success" th:text="${success}" style="white-space:pre-line"></div>
+        <div th:if="${error}" class="alert alert-danger" th:text="${error}" style="white-space:pre-line"></div>
 
         <!-- 筛选条：搜索 + 里程碑下拉 + 八个状态（2026-11-21 补里程碑筛选 W-20261121-000010） -->
         <div class="toolbar">
@@ -108,6 +117,10 @@
                 <table class="table table-hover">
                     <thead>
                         <tr>
+                            <th class="batch-col">
+                                <input type="checkbox" id="batch-all" class="form-check-input"
+                                       title="全选当前页（只含本页已渲染的单，不跨页）">
+                            </th>
                             <th style="width:190px">单号</th>
                             <th>标题</th>
                             <th style="width:110px">里程碑</th>
@@ -123,6 +136,14 @@
                     </thead>
                     <tbody>
                         <tr th:each="o : ${orders}">
+                            <td class="batch-col">
+                                <!-- form 属性把勾选值挂到页面底部的批量表单上，行里不用再嵌一层 form
+                                     （表格里套 form 会破坏 tbody 结构，浏览器 DOM 修正后勾选值就丢了） -->
+                                <input type="checkbox" class="form-check-input batch-pick"
+                                       form="batch-form" name="orderNos" th:value="${o.orderNo}"
+                                       th:attr="data-status=${o.status}"
+                                       th:title="'选中 ' + ${o.orderNo}">
+                            </td>
                             <td><a th:href="@{'/dispatch/' + ${o.orderNo}}" th:text="${o.orderNo}" style="font-family:monospace"></a></td>
                             <td th:text="${o.title}"></td>
                             <td th:text="${o.milestone != null and o.milestone != '' ? o.milestone : '—'}"
@@ -142,7 +163,7 @@
                             <td class="cell-mute" th:text="${o.updatedAt != null ? #temporals.format(o.updatedAt, 'MM-dd HH:mm') : ''}"></td>
                         </tr>
                         <tr th:if="${orders.isEmpty()}">
-                            <td colspan="11" class="empty-state">
+                            <td colspan="12" class="empty-state">
                                 <i class="fas fa-inbox"></i>
                                 <p th:if="${keyword != null and keyword != ''}">没搜到含「<span th:text="${keyword}"></span>」的单</p>
                                 <p th:unless="${keyword != null and keyword != ''}">还没有任何单</p>
@@ -157,6 +178,31 @@
             </div>
         </div>
 
+        <!-- 批量操作条（2026-11-28 W-20261128-000018）：只有「对选中单逐个执行既有动作」，
+             没有「把状态改成 X」。按钮按「选中项里存在该状态匹配的单」才可点。 -->
+        <form id="batch-form" class="batch-bar" method="post" th:action="@{/dispatch/batch}" hidden>
+            <input type="hidden" name="action" id="batch-action" value="">
+            <input type="hidden" name="returnTo" id="batch-return" value="">
+            <div class="small">
+                已选 <b id="batch-count">0</b> 单
+                <span class="text-muted">（只含当前页 · 翻页或切筛选后自动清空）</span>
+            </div>
+            <input type="text" id="batch-reason" name="reason" autocomplete="off"
+                   class="form-control form-control-sm" style="max-width:320px;"
+                   placeholder="取消原因 / 驳回理由（这两个动作必填）">
+            <button type="button" class="btn btn-sm btn-primary"
+                    data-batch-action="APPROVE" data-label="审核通过" data-need-status="REVIEWING">批量审核通过</button>
+            <button type="button" class="btn btn-sm btn-success"
+                    data-batch-action="VERIFY_PASS" data-label="验收通过" data-need-status="VERIFYING">批量验收通过</button>
+            <button type="button" class="btn btn-sm btn-warning"
+                    data-batch-action="VERIFY_REJECT" data-label="验收驳回" data-need-status="VERIFYING"
+                    data-need-reason="1" data-danger="1">批量验收驳回</button>
+            <button type="button" class="btn btn-sm btn-outline-danger"
+                    data-batch-action="CANCEL" data-label="取消整单" data-need-live="1"
+                    data-need-reason="1" data-danger="1">批量取消</button>
+            <span id="batch-hint" class="small text-muted"></span>
+        </form>
+
         <!-- 翻页：唯一实现在 fragments/dispatch-pager.html（与手机端共用，可被测试真实渲染） -->
         <div th:replace="~{fragments/dispatch-pager :: pc}"></div>
 
@@ -164,5 +210,86 @@
             ⚠️ 审核、验收、取消都只能在这里做，MCP 工具里没有这些动作 —— 闸门必须在人手里。
         </div>
     </div>
+    <script>
+    (function () {
+        // 批量动作脚本：纯前端只负责「选中 → 校验状态 → 确认 → 提交」。
+        // 真正的状态校验、事件流水、逐单事务全在服务端（DispatchBatchService），这里不做业务判断。
+        var form = document.getElementById('batch-form');
+        if (!form) { return; }
+        var all = document.getElementById('batch-all');
+        var reason = document.getElementById('batch-reason');
+        var actionInput = document.getElementById('batch-action');
+        var returnInput = document.getElementById('batch-return');
+        var hint = document.getElementById('batch-hint');
+        var LIVE = ['DRAFT', 'REVIEWING', 'READY', 'RUNNING', 'CONFIRMING', 'VERIFYING'];
+
+        function picks() {
+            return Array.prototype.slice.call(document.querySelectorAll('.batch-pick'));
+        }
+        function selected() {
+            return picks().filter(function (c) { return c.checked; });
+        }
+        function hit(sel, btn) {
+            var need = btn.getAttribute('data-need-status');
+            var live = btn.getAttribute('data-need-live');
+            return sel.filter(function (c) {
+                var st = c.getAttribute('data-status') || '';
+                return need ? st === need : (live ? LIVE.indexOf(st) >= 0 : false);
+            });
+        }
+        function refresh() {
+            var sel = selected();
+            var n = sel.length;
+            document.getElementById('batch-count').textContent = n;
+            form.hidden = n === 0;
+            document.body.classList.toggle('batch-on', n > 0);
+            var buttons = Array.prototype.slice.call(form.querySelectorAll('[data-batch-action]'));
+            buttons.forEach(function (btn) {
+                var m = hit(sel, btn);
+                btn.disabled = m.length === 0;
+                btn.setAttribute('data-hit', m.length);
+            });
+            if (all) {
+                all.checked = picks().length > 0 && n === picks().length;
+                all.indeterminate = n > 0 && n < picks().length;
+            }
+            if (hint) { hint.textContent = n === 0 ? '' : '灰掉的按钮 = 选中的单里没有该状态'; }
+        }
+
+        picks().forEach(function (c) { c.addEventListener('change', refresh); });
+        if (all) {
+            all.addEventListener('change', function () {
+                picks().forEach(function (c) { c.checked = all.checked; });
+                refresh();
+            });
+        }
+        Array.prototype.slice.call(form.querySelectorAll('[data-batch-action]')).forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var sel = selected();
+                if (!sel.length) { alert('请先勾选要处理的单。'); return; }
+                var m = hit(sel, btn);
+                var skip = sel.length - m.length;
+                var label = btn.getAttribute('data-label');
+                if (!m.length) {
+                    alert('选中的单里没有可以「' + label + '」的单（状态不匹配）。');
+                    return;
+                }
+                if (btn.getAttribute('data-need-reason') && !reason.value.trim()) {
+                    alert('「' + label + '」必须填写统一原因/理由。');
+                    reason.focus();
+                    return;
+                }
+                var msg = '将「' + label + '」' + m.length + ' 单';
+                if (skip > 0) { msg += '\n另有 ' + skip + ' 单状态不匹配，会被跳过。'; }
+                if (btn.getAttribute('data-danger')) { msg += '\n\n这是有代价的动作，确定执行？'; }
+                if (!confirm(msg)) { return; }
+                actionInput.value = btn.getAttribute('data-batch-action');
+                returnInput.value = location.pathname + location.search;
+                form.submit();
+            });
+        });
+        refresh();
+    })();
+    </script>
 </body>
 </html>

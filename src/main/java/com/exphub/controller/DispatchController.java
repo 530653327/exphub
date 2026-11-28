@@ -40,6 +40,10 @@ public class DispatchController extends BaseController {
     @Autowired
     private DispatchService dispatchService;
 
+    /** 批量动作：逐单调用 DispatchService 的单条事务，独立 Bean 才能让每单各自回滚（W-20261128-000018）。 */
+    @Autowired
+    private com.exphub.service.DispatchBatchService batchService;
+
     @Autowired
     private com.exphub.service.ProjectService projectService;
 
@@ -271,6 +275,27 @@ public class DispatchController extends BaseController {
     public String autoApprove(@RequestParam boolean enabled, RedirectAttributes ra) {
         flash(ra, dispatchService.setAutoApprove(enabled));
         return "redirect:/dispatch";
+    }
+
+    /**
+     * 批量动作（W-20261128-000018）：对勾选的单逐个执行**既有动作**。
+     *
+     * <p>不是 setStatus：没有「把状态改成 X」，四个动作分别走 approve / verifyPass /
+     * verifyReject / cancel 的同一段代码，状态不匹配的单由单条逻辑拒绝并记成「跳过」。
+     *
+     * <p>参数层不合格（未知动作 / 空选 / 超上限 / 取消或驳回没填原因）时一张都不执行，
+     * 直接 flash 失败原因 —— 不做静默兜底。
+     */
+    @PostMapping("/batch")
+    public String batch(@RequestParam String action,
+                        @RequestParam(name = "orderNos", required = false) List<String> orderNos,
+                        @RequestParam(required = false) String reason,
+                        @RequestParam(required = false) String returnTo,
+                        RedirectAttributes ra) {
+        com.exphub.service.DispatchBatchService.BatchResult r = batchService.run(action, orderNos, reason);
+        // 部分成功也走 success（回执里带 ⚠ 与跳过原因）；一张都没成就走 error，避免绿条盖住失败。
+        ra.addFlashAttribute(r.success() > 0 ? "success" : "error", r.receipt());
+        return "redirect:" + com.exphub.service.DispatchBatchService.safeReturnTo(returnTo, "/dispatch");
     }
 
     @PostMapping("/reject-review")
