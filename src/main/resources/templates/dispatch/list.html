@@ -11,7 +11,13 @@
     .toolbar .chip.active .dot {box-shadow: 0 0 0 2px rgba(255,255,255,.55);}
     /* 批量操作条（2026-11-28）：勾选后固定在底部浮出，不占列表宽度。
        不用 position:sticky —— 表格横向滚动时 sticky 会跟着跑，fixed 更稳。 */
-    .batch-col {width:36px;text-align:center;}
+    .batch-col {width:44px;text-align:center;padding-left:12px;padding-right:8px;}
+    /* Bootstrap 的 .form-check-input 默认 position:absolute + margin-left:-1.25rem（约 -20px），
+       放进 <td> 会往左溢出、被 .list-card 的 overflow:hidden 裁掉半边，点击热区也跟着偏。
+       这里让它在格子内回归正常文档流、margin 归零，左侧靠 td 的 padding 留出可见白边，
+       窗口收窄到手机宽度（表格横向滚动）时同样不被裁。 */
+    .batch-col .form-check-input {position:static;float:none;display:inline-block;
+        margin:0;vertical-align:middle;width:16px;height:16px;}
     .batch-bar {position:fixed;left:252px;right:0;bottom:0;z-index:1030;display:flex;align-items:center;
         flex-wrap:wrap;gap:10px;padding:10px 18px;background:var(--card,#fff);
         border-top:1px solid var(--line-strong,#dee2e6);box-shadow:0 -6px 18px rgba(15,23,42,.08);}
@@ -119,7 +125,7 @@
                         <tr>
                             <th class="batch-col">
                                 <input type="checkbox" id="batch-all" class="form-check-input"
-                                       title="全选当前页（只含本页已渲染的单，不跨页）">
+                                       title="全选当前页（只勾本页可勾选的单：已完成/已取消不参与；不跨页）">
                             </th>
                             <th style="width:190px">单号</th>
                             <th>标题</th>
@@ -139,10 +145,14 @@
                             <td class="batch-col">
                                 <!-- form 属性把勾选值挂到页面底部的批量表单上，行里不用再嵌一层 form
                                      （表格里套 form 会破坏 tbody 结构，浏览器 DOM 修正后勾选值就丢了） -->
-                                <input type="checkbox" class="form-check-input batch-pick"
+                                <!-- 已完成/已取消已经闭环：不渲染勾选框，点不到、也进不了全选与批量 ID 集合。 -->
+                                <input th:if="${o.status != 'DONE' and o.status != 'CANCELLED'}"
+                                       type="checkbox" class="form-check-input batch-pick"
                                        form="batch-form" name="orderNos" th:value="${o.orderNo}"
                                        th:attr="data-status=${o.status}"
                                        th:title="'选中 ' + ${o.orderNo}">
+                                <span th:if="${o.status == 'DONE' or o.status == 'CANCELLED'}"
+                                      class="text-muted" style="font-size:.75rem" title="已闭环，不可勾选">—</span>
                             </td>
                             <td><a th:href="@{'/dispatch/' + ${o.orderNo}}" th:text="${o.orderNo}" style="font-family:monospace"></a></td>
                             <td th:text="${o.title}"></td>

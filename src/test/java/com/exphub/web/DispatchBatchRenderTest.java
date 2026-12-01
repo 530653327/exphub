@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -112,6 +113,20 @@ class DispatchBatchRenderTest {
         ctx.setVariable("_csrf", null);
     }
 
+    /** MobileController 额外往 Model 放的变量；PC 与手机共用的都在 common() 里。 */
+    private static void commonMobile(WebContext ctx) {
+        ctx.setVariable("title", "派单");
+        ctx.setVariable("activeTab", "dispatch");
+        ctx.setVariable("me", "管理员");
+        ctx.setVariable("username", "admin");
+        ctx.setVariable("lastLogin", "2026-11-28 10:00");
+        ctx.setVariable("size", 10);
+        ctx.setVariable("roles", DispatchService.ASSIGNABLE_ROLES);
+        ctx.setVariable("projects", List.of());
+        ctx.setVariable("suggestedVersion", "");
+        ctx.setVariable("ownerKeyTail", "…9999");
+    }
+
     @Test
     @DisplayName("PC 列表：每行 checkbox + 表头全选 + 四条批量动作按钮都真渲染")
     void pcListRendersCheckboxesAndBatchBar() {
@@ -150,16 +165,7 @@ class DispatchBatchRenderTest {
     void mobileListRendersCheckboxesAndBottomBar() {
         WebContext ctx = context("/m/dispatch");
         common(ctx);
-        ctx.setVariable("title", "派单");
-        ctx.setVariable("activeTab", "dispatch");
-        ctx.setVariable("me", "管理员");
-        ctx.setVariable("username", "admin");
-        ctx.setVariable("lastLogin", "2026-11-28 10:00");
-        ctx.setVariable("size", 10);
-        ctx.setVariable("roles", DispatchService.ASSIGNABLE_ROLES);
-        ctx.setVariable("projects", List.of());
-        ctx.setVariable("suggestedVersion", "");
-        ctx.setVariable("ownerKeyTail", "…9999");
+        commonMobile(ctx);
 
         String html = engine().process("m/dispatch", ctx);
 
@@ -177,6 +183,47 @@ class DispatchBatchRenderTest {
         assertTrue(buttons == 0, "手机端又铺了桌面版按钮条，屏小会挤成两行");
 
         assertNoSelectionPersistence(html);
+    }
+
+    @Test
+    @DisplayName("PC 列表：DONE/CANCELLED 行不渲染勾选框，可操作行与左侧留白样式都在")
+    void closedOrdersHaveNoPickboxOnPc() {
+        WebContext ctx = context("/dispatch");
+        common(ctx);
+        ctx.setVariable("orders", List.of(
+                order("W-20261128-000001", DispatchHeader.ST_REVIEWING, "待审的单"),
+                order("W-20261128-000002", DispatchHeader.ST_DONE, "已完成的单"),
+                order("W-20261128-000003", DispatchHeader.ST_CANCELLED, "已取消的单")));
+        ctx.setVariable("active", "dispatch");
+        ctx.setVariable("autoApprove", false);
+
+        String html = engine().process("dispatch/list", ctx);
+
+        assertFalse(html.contains("data-status=\"DONE\""), "已完成行仍在渲染勾选框");
+        assertFalse(html.contains("data-status=\"CANCELLED\""), "已取消行仍在渲染勾选框");
+        assertTrue(html.contains("data-status=\"REVIEWING\""), "可操作行被误伤了");
+        assertTrue(html.contains("已闭环，不可勾选"), "闭环行的占位说明没渲染");
+        assertTrue(html.contains(".batch-col .form-check-input"), "缺少 checkbox 留白修正样式");
+    }
+
+    @Test
+    @DisplayName("手机列表：DONE/CANCELLED 卡片不渲染勾选框，可操作卡片仍有且带左侧留白")
+    void closedOrdersHaveNoPickboxOnMobile() {
+        WebContext ctx = context("/m/dispatch");
+        common(ctx);
+        commonMobile(ctx);
+        ctx.setVariable("orders", List.of(
+                order("W-20261128-000001", DispatchHeader.ST_REVIEWING, "待审的单"),
+                order("W-20261128-000002", DispatchHeader.ST_DONE, "已完成的单"),
+                order("W-20261128-000003", DispatchHeader.ST_CANCELLED, "已取消的单")));
+
+        String html = engine().process("m/dispatch", ctx);
+
+        assertFalse(html.contains("data-status=\"DONE\""), "已完成卡片仍在渲染勾选框");
+        assertFalse(html.contains("data-status=\"CANCELLED\""), "已取消卡片仍在渲染勾选框");
+        assertEquals(1, count(html, "class=\"batch-pick checkbox checkbox-sm mt-4 shrink-0\""),
+                "只剩可操作卡片该有勾选框");
+        assertTrue(html.contains(".batch-pick { margin-left: 2px; }"), "手机端勾选框没有左侧留白");
     }
 
     /**

@@ -161,7 +161,7 @@ exphub:
   #          每行前置 checkbox（PC 表格 / 手机卡片），勾选后批量执行四个既有动作
   #          （审核通过 / 验收通过 / 验收驳回 / 取消整单），逐单走 DispatchService 单条 @Transactional，
   #          一张失败只跳过那张。没有 setStatus；参数层不合格整批不执行。工具数 50 不变。
-  version: 2.5.24
+  version: 2.5.25
   # 工具统计口径（2026-11-19 加）
   tool-stats:
     # 不写逐次埋点的工具（逗号分隔）。改这里就同时影响「是否写 call_logs」与「零调用清单」，

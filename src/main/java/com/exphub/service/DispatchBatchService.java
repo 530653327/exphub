@@ -1,5 +1,6 @@
 package com.exphub.service;
 
+import com.exphub.entity.DispatchHeader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * 后台派单列表的批量动作（2026-11-28 W-20261128-000018）。
@@ -39,6 +41,10 @@ public class DispatchBatchService {
 
     /** 单个结果里原因最多回显多少字，避免一张单的长文案把整条回执撑爆。 */
     private static final int MAX_REASON_ECHO = 160;
+
+    /** 已闭环状态：已完成 / 已取消。单子已结束，批量动作一个都不该落到它们头上。 */
+    private static final Set<String> CLOSED_STATUSES = Set.of(
+            DispatchHeader.ST_DONE, DispatchHeader.ST_CANCELLED);
 
     @Autowired
     private DispatchService dispatchService;
@@ -162,6 +168,14 @@ public class DispatchBatchService {
         List<ItemResult> items = new ArrayList<>(cleaned.size());
         int success = 0;
         for (String no : cleaned) {
+            // 第二道闸：前端即使漏网（旧页面缓存 / 手工构造 POST），闭环单也在这里被拦下，
+            // 不进入任何单条动作、不计入成功，回执逐单说明为什么跳过。
+            DispatchHeader h = dispatchService.get(no);
+            if (h != null && CLOSED_STATUSES.contains(h.getStatus())) {
+                items.add(new ItemResult(no, false,
+                        "单已" + DispatchService.statusLabel(h.getStatus()) + "（闭环），已过滤，不执行批量动作"));
+                continue;
+            }
             try {
                 DispatchService.Outcome out = switch (action) {
                     case APPROVE -> dispatchService.approve(no, null);

@@ -83,7 +83,8 @@
 
     <div class="flex flex-col gap-2">
         <div class="flex items-start gap-2" th:each="o : ${orders}">
-            <input type="checkbox" class="batch-pick checkbox checkbox-sm mt-4 shrink-0"
+            <input th:if="${o.status != 'DONE' and o.status != 'CANCELLED'}"
+                   type="checkbox" class="batch-pick checkbox checkbox-sm mt-4 shrink-0"
                    form="m-batch-form" name="orderNos" th:value="${o.orderNo}"
                    th:attr="data-status=${o.status}" th:title="'选中 ' + ${o.orderNo}">
             <a class="card bg-base-200 shadow-sm tap flex-1 min-w-0" th:href="@{'/m/dispatch/' + ${o.orderNo}}">
@@ -258,6 +259,8 @@
 }
 .m-batch-bar[hidden] { display: none; }
 body.batch-on .page { padding-bottom: 10rem; }
+/* 窄屏上 checkbox 贴着卡片左缘会显得被裁：留一点左边距，热区也完整。 */
+.batch-pick { margin-left: 2px; }
 </style>
 
 <nav th:replace="~{m/layout :: tabbar('dispatch')}"></nav>

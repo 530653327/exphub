@@ -1,5 +1,6 @@
 package com.exphub.service;
 
+import com.exphub.entity.DispatchHeader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -167,6 +168,44 @@ class DispatchBatchServiceTest {
 
         assertEquals(1, r.items().size());
         verify(dispatchService).approve(eq("W-20260101-000001"), isNull());
+    }
+
+    @Test
+    @DisplayName("闭环单（DONE/CANCELLED）在服务端被过滤：即使前端漏网也不进入批量动作")
+    void closedOrdersAreFilteredBeforeAction() {
+        DispatchHeader done = new DispatchHeader();
+        done.setStatus(DispatchHeader.ST_DONE);
+        DispatchHeader cancelled = new DispatchHeader();
+        cancelled.setStatus(DispatchHeader.ST_CANCELLED);
+        when(dispatchService.get("W-20260101-000001")).thenReturn(done);
+        when(dispatchService.get("W-20260101-000002")).thenReturn(cancelled);
+
+        DispatchBatchService.BatchResult r = batchService.run("APPROVE",
+                List.of("W-20260101-000001", "W-20260101-000002"), null);
+
+        assertTrue(r.accepted());
+        assertEquals(0, r.success());
+        assertEquals(2, r.skipped());
+        assertTrue(r.receipt().contains("闭环"), r.receipt());
+        assertTrue(r.receipt().contains("已过滤"), r.receipt());
+        verify(dispatchService, never()).approve(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("闭环单被过滤的同时，可操作的单照常执行（不误伤正常单）")
+    void closedFilterDoesNotBlockLiveOrders() {
+        DispatchHeader done = new DispatchHeader();
+        done.setStatus(DispatchHeader.ST_DONE);
+        when(dispatchService.get("W-20260101-000001")).thenReturn(done);
+        when(dispatchService.approve(eq("W-20260101-000002"), isNull())).thenReturn(ok("已审核通过"));
+
+        DispatchBatchService.BatchResult r = batchService.run("APPROVE",
+                List.of("W-20260101-000001", "W-20260101-000002"), null);
+
+        assertEquals(1, r.success());
+        assertEquals(1, r.skipped());
+        verify(dispatchService, never()).approve(eq("W-20260101-000001"), any());
+        verify(dispatchService).approve(eq("W-20260101-000002"), isNull());
     }
 
     @Test
