@@ -6272,20 +6272,24 @@ public class ExpHubTools {
                       + "这是与旧信箱最本质的区别（旧的查一次就记一次账，复查就丢信）。"
                       + "开工先调这个：不传 orderNo 时按 role 查「指派给我的 / 我创建的」。"
                       + "**排序**：status=READY（待接单）按优先级升序（1=高）+ 建单时间升序，先进先出；"
-                      + "其他状态与不带 status 时按 id 倒序（最新在前）。")
+                      + "其他状态与不带 status 时按 id 倒序（最新在前）。"
+                      + "**翻页**：offset 跳过前 N 张（默认 0）；不传分页参数时仍返回最新 20 张，与改动前一致。"
+                      + "满 limit 时回执给出下一页 offset 与剩余总数，照抄即可翻完。")
     public String dispatchList(
             @ToolParam(description = "可选。只看某个单号的详情（含最近几轮 item）", required = false) String orderNo,
             @ToolParam(description = "可选。状态过滤：DRAFT/REVIEWING/READY/RUNNING/CONFIRMING/VERIFYING/DONE/CANCELLED；不传=全部", required = false) String status,
             @ToolParam(description = "可选。按角色过滤：指派给我或我创建的。不传=用当前角色的身份头", required = false) String role,
-            @ToolParam(description = "可选。返回条数，默认 20，上限 50。"
-                    + "⚠️ **本工具没有 offset**：超过 limit 的看不到下一页；"
-                    + "满 limit 时回执会明写「还有多少张未显示」，请用 status / orderNo 收窄，别把「显示了 N 张」当成全部。", required = false) Integer limit,
+            @ToolParam(description = "可选。返回条数，默认 20，上限 50。", required = false) Integer limit,
+            @ToolParam(description = "可选。跳过前 N 张（从 0 开始），与 limit 配合翻页。"
+                    + "不传 = 0，返回与改动前完全一致（最新 20 张）；负数按 0 处理；越界返回空列表。"
+                    + "满 limit 时回执给出下一页 offset 与剩余总数，照抄即可接着翻。", required = false) Integer offset,
             @ToolParam(description = "可选。详情里带回多少轮 item。"
                     + "不传 = 3（同一条会话里模型自己记得之前干了什么，不用全塞）；"
                     + "传 **-1 = 全部**（接手、会话重启、要全量复盘时用）；"
                     + "传正数 = 指定轮次，上限 200。", required = false) Integer itemLimit) {
         try {
             int lim = limit == null ? 20 : Math.max(1, Math.min(limit, 50));
+            int off = normalizeDispatchOffset(offset);
 
             if (orderNo != null && !orderNo.isBlank()) {
                 com.exphub.entity.DispatchHeader h = dispatchService.getForApi(orderNo, callerApiKey());
@@ -6364,7 +6368,7 @@ public class ExpHubTools {
                 return "❌ 查单必须知道你是谁：传 role，或在客户端配 x-exphub-role。"
                      + "不传就会退化成「同一把 Key 下的全部单」，那等于没有隔离。";
             }
-            java.util.List<com.exphub.entity.DispatchHeader> list = dispatchService.list(r, status, null, lim, callerApiKey());
+            java.util.List<com.exphub.entity.DispatchHeader> list = dispatchService.list(r, status, null, lim, off, callerApiKey());
             String orderNote = com.exphub.service.DispatchService.orderNote(status);
             if (list.isEmpty()) {
                 return "📋 没有符合条件的单（角色=" + r + "，状态="
@@ -6377,12 +6381,14 @@ public class ExpHubTools {
             for (com.exphub.entity.DispatchHeader h : list) {
                 sb.append(renderDispatchHeader(h)).append("\n\n");
             }
-            // 2026-11-19：limit 是硬截断、没有 offset。返回满 limit 时必须自己说「还有多少张没显示」——
+            // 2026-11-19：limit 是硬截断。返回满 limit 时必须自己说「还有多少张没显示」——
             // 否则调用方会把「50 张」当成全部（后台原来那版就是这么静默丢单的）。
+            // 2026-12-05 W-20261205-000019：加了 offset，满 limit 时改给「下一页 offset + 剩余总数」，
+            // 照抄就能翻完 197 张，不再只能靠 status / orderNo 收窄。
             // 只在满 limit 时才多查一次 count：哨兵 20 秒一轮的轮询绝大多数时候只回 0~2 张，不该为它加一次计数。
             if (list.size() >= lim) {
                 long total = dispatchService.count(r, status, null, null, callerApiKey());
-                sb.append(dispatchMoreHint(list.size(), total, lim));
+                sb.append(dispatchMoreHint(list.size(), total, lim, off));
             }
             return sb.toString();
         } catch (Exception e) {
@@ -6393,20 +6399,33 @@ public class ExpHubTools {
     }
 
     /**
-     * 「还有更多」提示（2026-11-19）。
+     * 「还有更多」提示（2026-11-19 建，2026-12-05 W-20261205-000019 改成给翻页参数）。
      *
      * <p>为什么单独抽出来：这段文字是**回执里唯一能说明「你看到的不是全部」的地方**，
-     * 措辞错了比不加更糟 —— 说「还有更多」却不给数字，读者没法判断该收窄还是调大 limit。
-     * 所以数字必须来自真实 count()，且「没有 offset」这句不能省，否则下一个 AI 会一直调大 limit 想翻页。
+     * 措辞错了比不加更糟 —— 说「还有更多」却不给下一页怎么取，读者只能反复调大 limit 或放弃。
+     * 数字必须来自真实 count()；下一页 offset 必须是「本页已跳过的 + 本页实显的」，
+     * 与 SQL 的 LIMIT offset,size 同一算式，否则翻页会漏条或重复。
      *
-     * @return total &gt; shown 时的提示；否则空串（**没差额就一个字都不许印**）
+     * @param offset 本页跳过的条数（已归一，非负）
+     * @return 还有未显示条目时的提示；否则空串（**没差额就一个字都不许印**）
      */
-    static String dispatchMoreHint(int shown, long total, int lim) {
-        if (total <= shown) return "";
-        return "——\n⚠️ 本次显示 " + shown + " 张 / 共 " + total + " 张（limit=" + lim + "）。另有 "
-                + (total - shown) + " 张未显示 —— 本工具**没有 offset，看不到下一页**；"
-                + "请用 status / orderNo 收窄，或调大 limit（上限 "
-                + com.exphub.service.DispatchService.MAX_PAGE_SIZE + "）。\n";
+    static String dispatchMoreHint(int shown, long total, int lim, int offset) {
+        long seen = (long) Math.max(0, offset) + shown;
+        if (total <= seen) return "";
+        return "——\n⚠️ 本次显示 " + shown + " 张 / 共 " + total + " 张（limit=" + lim + "，offset=" + offset + "）。另有 "
+                + (total - seen) + " 张未显示 —— 下一页传 offset=" + seen
+                + "（limit 不变、排序不变），照抄这个数就能接着翻；"
+                + "也可用 status / orderNo 收窄。\n";
+    }
+
+    /**
+     * offset 归一：null / 负数 → 0。
+     *
+     * <p>抽成纯函数是为了单测钉死「不传 = 首页」这条向后兼容契约：
+     * 老调用方完全不知道有 offset 这个参数，它们的回执必须与改动前逐字一致（除「下一页」提示本身）。
+     */
+    static int normalizeDispatchOffset(Integer offset) {
+        return (offset == null || offset < 0) ? 0 : offset;
     }
 
     @Tool(name = "dispatch_claim",
