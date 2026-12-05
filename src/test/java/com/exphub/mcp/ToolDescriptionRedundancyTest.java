@@ -363,7 +363,11 @@ class ToolDescriptionRedundancyTest {
         //            dispatch_create / dispatch_list / dispatch_claim / dispatch_act。
         //            授权位 11 个只能做成独立布尔参数，所以一次占掉 16 个参数名额 —— 这是有意的：
         //            审核时人要逐项看得见，塞成一个 JSON 就等于没审。
-        assertEquals(50, toolCount, "工具数变了（50 → " + toolCount + "），需要同步 README/门户/本断言");
+        // 2026-12-05 W-20261205-000020（越哥派单授权新增 get_now，红线 13 冻结 50 的例外）：
+        //            工具数 50 → 51，新增无参只读 get_now（服务器当前时间 YYYY-MM-DD HH:mm:ss UTC+8）。
+        //            参数数不变（get_now 零参数），仍 219。
+        //            ExpHub 无工具级角色白名单，注册表扫描全部 @Tool，get_now 对全部角色天然可见。
+        assertEquals(51, toolCount, "工具数变了（51 → " + toolCount + "），需要同步 README/门户/本断言");
         // 2026-11-20 W-20261120-000026：dispatch_create 新增 milestone 参数（加参数不加工具，红线 13），
         //            参数 213 → 214。里程碑把几个哨兵分散的同一件事串起来，燃尽图按它聚合；空=独立单。
         // 2026-11-21 W-20261121-000014：dispatch_act 新增 mark_release 动作，带 targetFlag + reason 两个参数

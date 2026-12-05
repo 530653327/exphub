@@ -103,7 +103,7 @@ class DocVerifyTimeTest {
         String code = new String(Files.readAllBytes(src), StandardCharsets.UTF_8);
         assertTrue(code.contains("|验证时间)"),
                 "头部元信息正则里没有「验证时间」：读出来→改一点→整篇写回会把"
-                        + "「**验证时间**: 2026-10-20（12 天前）」固化进正文，"
+                        + "「**验证时间**: 2026-10-20 00:00:00 UTC+8」固化进正文，"
                         + "和之前「状态」「⚑ 标记」踩的是同一个坑");
     }
 }

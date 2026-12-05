@@ -80,7 +80,8 @@ public class SimilarityService {
     /** 单作用域最多索引多少篇（防极端库把内存吃满） */
     private static final int MAX_INDEX_DOCS = 5000;
 
-    private static final DateTimeFormatter HHMMSS = DateTimeFormatter.ofPattern("HH:mm:ss");
+    /** W-20261205-000020：回执时间统一绝对格式，不再只给 HH:mm:ss 让调用方猜是哪一天 */
+    private static final DateTimeFormatter MCP_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final DocMapper docMapper;
     private final DocService docService;
@@ -111,7 +112,7 @@ public class SimilarityService {
                              LocalDateTime builtAt) {
 
         public String buildTime() {
-            return builtAt == null ? "-" : builtAt.format(HHMMSS);
+            return builtAt == null ? "-" : builtAt.format(MCP_TS);
         }
 
         /**
@@ -233,7 +234,7 @@ public class SimilarityService {
                              java.util.Map<SimilarityScorer.Kind, Integer> tierStats,
                              java.util.Map<SimilarityScorer.Kind, TierDetail> tierDetail,
                              List<String> notes,
-                             /** 索引生成时刻（最旧作用域，HH:mm:ss）—— 没这个时间戳，读的人分不清「数据没变」与「缓存过期」 */
+                             /** 索引生成时刻（最旧作用域，yyyy-MM-dd HH:mm:ss）—— 没这个时间戳，读的人分不清「数据没变」与「缓存过期」 */
                              String indexBuiltAt,
                              /** 索引已存在多少秒（TTL 180s） */
                              long indexAgeSeconds,
@@ -675,7 +676,7 @@ public class SimilarityService {
         return new ScanResult(true, summary, th, dryRun, docs, skippedShort, skippedSuperseded, pairs,
                 aboveRaw, dropped, perDoc, maxRows, sel.filledPerDoc(), enqueued, pending, resolved,
                 rowsOut, tierStats, sel.detail(), notes,
-                oldestBuild == null ? "" : oldestBuild.format(HHMMSS), indexAgeSec, gated);
+                oldestBuild == null ? "" : oldestBuild.format(MCP_TS), indexAgeSec, gated);
     }
 
     /**

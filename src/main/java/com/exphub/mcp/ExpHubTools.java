@@ -3122,16 +3122,15 @@ public class ExpHubTools {
             return "**验证时间**: （未记录）"
                     + (explicit ? "　⚠️ 本次传了值却没落库，请报缺陷" : "") + "\n";
         }
-        String day = v.toLocalDate().toString();
-        long days = java.time.temporal.ChronoUnit.DAYS.between(v.toLocalDate(), java.time.LocalDate.now());
-        String when = days <= 0 ? "今天" : days + " 天前";
+        // W-20261205-000020：相对时间「26 天前」要求调用方拿自己那轮的「现在」去换算，
+        // 轮内连续调用十几分钟后基准就错了（#4583 实测）。改成绝对时间 + UTC+8，直接读。
         // 「沿用你传的值」这句不能省：调用方传了旧值到底有没有生效，只能从这里看出来（#752 验收项）。
         String how = explicit ? "沿用你传的值，本次未刷新" : "本次刷新";
         // 回填值不参与「刷新/未刷新」的判断：它本来就不是一次写入行为产生的
         if (DocService.VERIFIED_BACKFILL.equals(after.getLastVerifiedSource())) {
             how = "历史回填，非验证证据";
         }
-        return "**验证时间**: " + day + "（" + when + "｜"
+        return "**验证时间**: " + McpTimeFormat.abs(v) + "（"
                 + verifiedSourceLabel(after.getLastVerifiedSource()) + "，" + how + "）\n";
     }
 
@@ -3505,9 +3504,8 @@ public class ExpHubTools {
         } else {
             long days = java.time.temporal.ChronoUnit.DAYS.between(
                     verified.toLocalDate(), java.time.LocalDate.now());
-            sb.append("**验证时间**: ").append(verified.toLocalDate())
-              .append("（").append(days <= 0 ? "今天" : days + " 天前").append("｜")
-              .append(verifiedSourceLabel(doc.getLastVerifiedSource())).append("）");
+            sb.append("**验证时间**: ").append(McpTimeFormat.abs(verified))
+              .append("（").append(verifiedSourceLabel(doc.getLastVerifiedSource())).append("）");
             if (days > STALE_VERIFY_DAYS) {
                 sb.append("　⚠️ 超过 ").append(STALE_VERIFY_DAYS).append(" 天未验证，引用前先核");
             }
@@ -3865,8 +3863,7 @@ public class ExpHubTools {
                 // 已判过的显示谁判的、什么时候判的、判词是什么 —— 复盘时「当时为什么这么判」比结论更重要
                 if (!ReviewCandidate.PENDING.equals(c.getStatus()) && c.getResolvedAt() != null) {
                     sb.append("   判定: ").append(c.getResolvedBy() == null ? "（未记录）" : c.getResolvedBy())
-                      .append(" · ").append(c.getResolvedAt().format(java.time.format.DateTimeFormatter
-                              .ofPattern("yyyy-MM-dd HH:mm")));
+                      .append(" · ").append(McpTimeFormat.abs(c.getResolvedAt()));
                     if (c.getNote() != null && !c.getNote().isBlank()) {
                         sb.append(" · ").append(abbreviate(c.getNote(), 80));
                     }
@@ -4490,11 +4487,14 @@ public class ExpHubTools {
             //    他今天为此做了两次错误判断 —— 索引有 3 分钟 TTL，而回执从来不说这个数是什么时候的。
             //    规则：凡是来自索引的计数，必须把索引生成时刻与 TTL 一起印出来。
             if (r.indexBuiltAt() != null && !r.indexBuiltAt().isBlank()) {
+                // W-20261205-000020：原来写「距今 N 秒」，这个 N 是回执生成那一刻算的，
+                // 模型读到时已经过了几秒到十几分钟（#4583）。改成绝对时间点，
+                // 当前时刻由调用方调 get_now 现取对比，不信回执里算好的秒数差。
                 sb.append("**数据时间**: 索引生成于 ").append(r.indexBuiltAt())
-                  .append("（距今 ").append(r.indexAgeSeconds()).append(" 秒；索引 TTL ")
-                  .append(SimilarityService.INDEX_TTL_SECONDS)
-                  .append(" 秒 —— 刚改过文档时，这里最多可能差 ")
-                  .append(SimilarityService.INDEX_TTL_SECONDS).append(" 秒）\n");
+                  .append(McpTimeFormat.ZONE_LABEL)
+                  .append("；索引 TTL ").append(SimilarityService.INDEX_TTL_SECONDS)
+                  .append(" 秒 —— 当前时刻请调用 get_now 现取对比；刚改过文档时，这里最多可能差 ")
+                  .append(SimilarityService.INDEX_TTL_SECONDS).append(" 秒）。\n");
             }
             // ⚠️ 2026-10-26 13:0x 阁主第 4 条：他**逐条读完 12 条才发现是 0 条需要处理**。
             //    头行给出「需要你判几条」，就能省掉整次通读。
@@ -5612,7 +5612,8 @@ public class ExpHubTools {
             StringBuilder sb = new StringBuilder("项目「" + proj.getName() + "」最近 " + list.size() + " 条进度：\n\n");
             for (Doc d : list) {
                 sb.append("### ").append(d.getTitle()).append("\n");
-                sb.append("**时间**: ").append(d.getCreatedAt()).append(" | **作者**: ").append(d.getAuthorName()).append("\n\n");
+                sb.append("**时间**: ").append(McpTimeFormat.abs(d.getCreatedAt()))
+                  .append(" | **作者**: ").append(d.getAuthorName()).append("\n\n");
                 sb.append(d.getContent()).append("\n\n---\n\n");
             }
             return sb.toString();
@@ -5781,8 +5782,8 @@ public class ExpHubTools {
             // 本工具**直读主表、没有索引缓存** —— 所以这里的数字不会过期，这一点也要写出来，
             // 否则他没法区分「这个数是实时的」和「这个数可能是 3 分钟前的」。
             sb.append("**数据时间**: 直读主表 ")
-              .append(java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")))
-              .append("（无索引缓存，不存在 TTL 偏差）\n");
+              .append(McpTimeFormat.now())
+              .append("（无索引缓存，不存在 TTL 偏差；需要对比当前时刻请调用 get_now）\n");
             // ⚠️ 2026-10-26 16:5x：被排除的待删项要**说出来**。
             //    否则「共 N 条」与后台待删队列对不上，数字又不闭合了（阁主的老要求）。
             if (pendingDelete > 0) {
@@ -6161,6 +6162,7 @@ public class ExpHubTools {
                 + "｜指派 " + h.getAssignee()
                 + (h.getAccepter() == null ? "" : "｜接单 " + h.getAccepter())
                 + "｜优先级 " + h.getPriority()
+                + "｜建单 " + McpTimeFormat.abs(h.getCreatedAt())
                 + last;
     }
 
@@ -6229,6 +6231,7 @@ public class ExpHubTools {
             sb.append("**单号**: ").append(h.getOrderNo()).append("\n");
             sb.append("**标题**: ").append(h.getTitle()).append("\n");
             sb.append("**指派**: ").append(h.getAssignee()).append("\n");
+            sb.append("**建单时间**: ").append(McpTimeFormat.abs(h.getCreatedAt())).append("\n");
             sb.append("**授权位**: ").append(grantedAuths(h));
             if (h.getMilestone() != null && !h.getMilestone().isBlank()) {
                 sb.append("\n**里程碑**: ").append(h.getMilestone());
@@ -6338,6 +6341,7 @@ public class ExpHubTools {
                     for (int i = from; i < its.size(); i++) {
                         com.exphub.entity.DispatchItem it = its.get(i);
                         sb.append("　[").append(it.getItemNo()).append("] ")
+                          .append(McpTimeFormat.abs(it.getCreatedAt())).append(" ")
                           .append(it.getCreator()).append(" → ")
                           .append(it.getCommand()).append(" / ").append(it.getStatus());
                         if (it.getConclusion() != null && !it.getConclusion().isBlank()) {
@@ -6503,7 +6507,8 @@ public class ExpHubTools {
                 sb.append("**单号状态**: ").append(com.exphub.service.DispatchService.statusLabel(out.header().getStatus())).append("\n");
             }
             if (out.item() != null) {
-                sb.append("**item**: ").append(out.item().getItemNo()).append(" / ").append(out.item().getStatus()).append("\n");
+                sb.append("**item**: ").append(out.item().getItemNo()).append(" / ").append(out.item().getStatus())
+                  .append("｜时间 ").append(McpTimeFormat.abs(out.item().getCreatedAt())).append("\n");
             }
             return sb.toString();
         } catch (Exception e) {
@@ -6511,5 +6516,27 @@ public class ExpHubTools {
             callLogService.incrementFailCalls();
             return "推进失败: " + e.getClass().getSimpleName() + " - " + e.getMessage();
         }
+    }
+
+    /**
+     * 服务器当前时间（W-20261205-000020）。
+     *
+     * <p>为什么需要它：回执统一改成绝对时间后，调用方要判断「这个时间距今多久」就得现取一次当前时刻。
+     * 不能靠客户端自己注入的那一次 —— 忆阁每轮只在开头注入一次，轮内连续调用会过去十几分钟，
+     * 模型拿开头那一刻换算会把一小时前说成昨天（#4583 实测）。本工具无参数、零副作用、
+     * 显式 Asia/Shanghai 时区、每次现取不进任何缓存，连续两次秒数不同即「非缓存」的证据。
+     *
+     * <p>角色允许集：{@link McpToolRegistry} 扫描 ExpHubTools 上全部 {@code @Tool} 方法，
+     * 不按角色过滤；{@code MethodToolCallbackProvider} 也把它们全部暴露给 tools/list。
+     * 因此 get_now 对阁主 / 白泽 / 烛龙 / 陆吾 / 穷奇等全部角色天然可见，
+     * 不存在「因角色白名单被拒」的可能，无需维护单独的允许集清单。
+     */
+    @Tool(name = "get_now",
+          description = "【只读】返回服务器当前时间「YYYY-MM-DD HH:mm:ss UTC+8」（Asia/Shanghai 显式时区）。"
+                      + "无参数、零副作用、每次现取不缓存 —— 连续两次调用秒数会不同。"
+                      + "用于给回执里的绝对时间提供统一的现取基准，任何角色都可调用。")
+    public String getNow() {
+        return "**服务器当前时间**: " + McpTimeFormat.now() + "\n"
+             + "（时区 Asia/Shanghai / UTC+8；每次现取、未走缓存，任何角色可调用）";
     }
 }

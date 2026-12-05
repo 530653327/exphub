@@ -64,8 +64,8 @@ class VerifiedAtTest {
                 ExpHubTools.verifiedLine(d, false));
         assertTrue(ExpHubTools.verifiedLine(d, true).contains("沿用你传的值"),
                 ExpHubTools.verifiedLine(d, true));
-        assertTrue(ExpHubTools.verifiedLine(d, true).contains("3 天前"),
-                "要带天数，否则「10-20」到底是多久前得自己算");
+        assertTrue(ExpHubTools.verifiedLine(d, true).contains(McpTimeFormat.abs(d.getLastVerifiedAt())),
+                "必须是绝对时间 YYYY-MM-DD HH:mm:ss UTC+8，不能让调用方拿自己那轮的「现在」去换算天数（W-20261205-000020）");
     }
 
     @Test
