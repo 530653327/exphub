@@ -369,7 +369,9 @@ class ToolDescriptionRedundancyTest {
         // 2026-11-21 W-20261121-000014：dispatch_act 新增 mark_release 动作，带 targetFlag + reason 两个参数
         //            （加参数不加工具，红线 13），参数 214 → 216。
         // 2026-11-21 W-20261121-000017：mark_release 再加 evidence（RELEASED 必填发版证据），216 → 217。
-        assertEquals(217, paramCount, "参数数变了（217 → " + paramCount + "），需要同步 README/门户/本断言");
+        // 2026-12-05 W-20261205-000007：dispatch_create 新增 allowReadOnly（加参数不加工具，红线 13），
+        //            参数 217 → 218。建单漏勾授权位的默认值翻转 + 组合校验，需要一个显式的只读声明出口。
+        assertEquals(218, paramCount, "参数数变了（218 → " + paramCount + "），需要同步 README/门户/本断言");
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -190,6 +190,18 @@ public class DispatchService {
     /** 回显命中句时最多打这么多字，避免把整段描述复制进回执。 */
     private static final int MAX_GATE_ECHO = 120;
 
+    // ==================== 建单漏勾授权位 → 服务端硬拦（W-20261205-000007）====================
+
+    /**
+     * 「本单只读 / 纯文档 / 纯评估」的显式声明短语（{@link #isReadOnlyDeclaration}）。
+     *
+     * <p>与 2.5.21 的 {@link #RELEASE_GATE_PHRASES} 同源：同样在建单描述里检测明确短语，
+     * 不另起一套拦法。只匹配完整短语，不按「含只读二字」宽匹配 —— 交卷话术
+     * 「本轮只读核查」不是建单声明，不能误伤。
+     */
+    static final List<String> READ_ONLY_DECLARATIONS = List.of(
+            "本单只读", "纯文档", "纯评估", "只读单", "只读任务", "只读核查单");
+
     /**
      * 扫描建单描述，返回命中的那句话；没命中返回 {@code null}。
      *
@@ -313,15 +325,42 @@ public class DispatchService {
             return Outcome.fail("来源只能是 HUMAN 或 AI（收到：" + origin + "）");
         }
 
+        // 【W-20261205-000007】默认值翻转 + 组合校验：只对 AI 建单路径生效。
+        // 背景（#3988）：阁主经 dispatch_create 建单漏勾授权位已 7 次，漏勾等于整单作废。
+        // 越哥的后台人工建单路径保持既有行为 —— 网页上没勾就是没勾，不替他默认放开授权。
+        java.util.Map<String, Boolean> a = auths == null ? java.util.Map.of() : auths;
+        boolean aiCreated = !human;
+        boolean readOnly = isReadOnlyDeclaration(description, a);
+
         // 【W-20261123-000004 第 1 条】授权位含发版 = 已授权，描述里不许再写「发版前必须越哥点头」这类软关卡。
         // 校验在任何写库之前：命中直接拒建单，不写 header/event。
-        boolean willRelease = auths != null && Boolean.TRUE.equals(auths.get("release"));
+        // 版本号仍按「显式勾发版」计算：默认翻转只改落库授权位，不替建单人生成发版版本。
+        boolean willRelease = !readOnly && Boolean.TRUE.equals(a.get("release"));
         if (willRelease) {
             String gate = releaseGateInDescription(description);
             if (gate != null) {
                 return Outcome.fail("本单授权位含发版，但描述里写了二次确认关卡：「" + echoGate(gate) + "」"
                         + " —— 命中即拒绝建单。授权位含发版即为授权，请删掉该句后重建。");
             }
+        }
+
+        // 【W-20261205-000007 组合校验】勾了改代码/commit/push 任一，却既没显式勾发版、也没显式勾数据写入，
+        // 且未声明只读 → 拒建（改完的代码没有交付出口）。判据用「显式传入」而非翻转后的落库值：
+        // 只传 modifyCode=true、其余不传，落库 release 虽被翻成 true，仍属漏勾，必须拦。
+        if (aiCreated && !readOnly
+                && (flag(a, "modifyCode") || flag(a, "commit") || flag(a, "push"))
+                && !Boolean.TRUE.equals(a.get("release"))
+                && !Boolean.TRUE.equals(a.get("dataWrite"))) {
+            java.util.List<String> codeAuths = new java.util.ArrayList<>();
+            if (flag(a, "modifyCode")) codeAuths.add("改代码");
+            if (flag(a, "commit")) codeAuths.add("commit");
+            if (flag(a, "push")) codeAuths.add("push");
+            return Outcome.fail("建单被拒：勾了「" + String.join("、", codeAuths)
+                    + "」，却没有「发版」也没有「数据写入」，且未声明只读 —— 改完的代码没有交付出口。"
+                    + "两条路二选一：① 勾上 allowRelease=true 或 allowDataWrite=true"
+                    + "（确实不发版、不写数据的单显式传 false 即可）；"
+                    + "② 显式声明只读（传 allowReadOnly=true，或在描述里写「本单只读 / 纯文档 / 纯评估」），"
+                    + "声明后本单所有授权位强制为 false。数据未改动。");
         }
 
         DispatchHeader h = new DispatchHeader();
@@ -378,18 +417,19 @@ public class DispatchService {
         }
         h.setUpdatedAt(now);
 
-        java.util.Map<String, Boolean> a = auths == null ? java.util.Map.of() : auths;
-        h.setAuthModifyCode(flag(a, "modifyCode"));
-        h.setAuthCommit(flag(a, "commit"));
-        h.setAuthPush(flag(a, "push"));
-        h.setAuthRelease(flag(a, "release"));
-        h.setAuthDataWrite(flag(a, "dataWrite"));
-        h.setAuthMigration(flag(a, "migration"));
-        h.setAuthCredential(flag(a, "credential"));
-        h.setAuthProdConfig(flag(a, "prodConfig"));
-        h.setAuthSecurityGroup(flag(a, "securityGroup"));
-        h.setAuthFirewall(flag(a, "firewall"));
-        h.setAuthSpend(flag(a, "spend"));
+        // 【W-20261205-000007】默认值翻转：release / dataWrite 未显式传（缺 key 或值为 null）
+        // → AI 单落库 true；显式传 false 才是「不发版/不写数据」；只读声明优先级最高，强制全 false。
+        h.setAuthModifyCode(readOnly ? false : flag(a, "modifyCode"));
+        h.setAuthCommit(readOnly ? false : flag(a, "commit"));
+        h.setAuthPush(readOnly ? false : flag(a, "push"));
+        h.setAuthRelease(readOnly ? false : explicitOr(a, "release", aiCreated));
+        h.setAuthDataWrite(readOnly ? false : explicitOr(a, "dataWrite", aiCreated));
+        h.setAuthMigration(readOnly ? false : flag(a, "migration"));
+        h.setAuthCredential(readOnly ? false : flag(a, "credential"));
+        h.setAuthProdConfig(readOnly ? false : flag(a, "prodConfig"));
+        h.setAuthSecurityGroup(readOnly ? false : flag(a, "securityGroup"));
+        h.setAuthFirewall(readOnly ? false : flag(a, "firewall"));
+        h.setAuthSpend(readOnly ? false : flag(a, "spend"));
 
         headerMapper.insert(h);
         // W-20261120-000025：建单事件。AI 建单落 REVIEWING 也是 CREATE（to=REVIEWING），
@@ -457,6 +497,34 @@ public class DispatchService {
 
     private static Boolean flag(java.util.Map<String, Boolean> m, String key) {
         return Boolean.TRUE.equals(m.get(key));
+    }
+
+    /**
+     * W-20261205-000007：授权位「未显式传 = 用默认值」。
+     *
+     * <p>判据是「key 不存在或值为 null」。dispatch_create / 后台表单会把未勾选的可选参数
+     * 以 {@code null} 塞进 map，所以 null 与缺 key 都必须当「没传」。
+     */
+    static boolean explicitOr(java.util.Map<String, Boolean> m, String key, boolean defaultWhenAbsent) {
+        return m != null && m.containsKey(key) && m.get(key) != null
+                ? Boolean.TRUE.equals(m.get(key))
+                : defaultWhenAbsent;
+    }
+
+    /**
+     * W-20261205-000007：只读声明 = 显式 allowReadOnly=true，或描述里写明完整短语。
+     *
+     * <p>只读是「本单不授予任何写权限」的最高优先级声明：覆盖默认值翻转，
+     * 也让组合校验豁免。只匹配完整短语，交卷话术里的「本轮只读核查」不算。
+     */
+    static boolean isReadOnlyDeclaration(String description, java.util.Map<String, Boolean> m) {
+        if (m != null && Boolean.TRUE.equals(m.get("readOnly"))) return true;
+        if (description == null || description.isBlank()) return false;
+        String d = description.toLowerCase(java.util.Locale.ROOT);
+        for (String phrase : READ_ONLY_DECLARATIONS) {
+            if (d.contains(phrase)) return true;
+        }
+        return false;
     }
 
     /**

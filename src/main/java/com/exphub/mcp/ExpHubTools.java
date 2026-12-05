@@ -6168,6 +6168,9 @@ public class ExpHubTools {
           description = "【派单】建一张新单并指派给某个哨兵。"
                       + "**AI 建的单只能落「待审核」**，必须等越哥在后台审过、状态变「待接单」后才能被认领 —— 这是硬约束，绕不过去。"
                       + "**授权位建单后锁死、任何路径都不能改**：没勾的能力就是没有，不要指望之后补；真需要就等这单做完再开一单。"
+                      + "**发版/数据写入默认授权**：不显式传 allowRelease / allowDataWrite 视为 true，漏勾不再等于整单作废；"
+                      + "确实不发版、不写数据的单必须显式传 false 或声明只读。"
+                      + "**勾了改代码/commit/push 却既没勾发版也没勾数据写入、又没声明只读的单，服务端会直接拒建**。"
                       + "确认指令只给只读权限，执行指令才按授权位放行。")
     public String dispatchCreate(
             @ToolParam(description = "标题，一句话说清要干什么") String title,
@@ -6186,6 +6189,9 @@ public class ExpHubTools {
             @ToolParam(description = "授权：改安全组", required = false) Boolean allowSecurityGroup,
             @ToolParam(description = "授权：改防火墙", required = false) Boolean allowFirewall,
             @ToolParam(description = "授权：花钱", required = false) Boolean allowSpend,
+            @ToolParam(description = "可选。显式声明只读（本单只读 / 纯文档 / 纯评估）：传 true 则本单所有授权位强制为 false，"
+                    + "并豁免「改代码却无发版/数据写入」的组合校验。也可在 description 里写「本单只读」等完整短语。",
+                    required = false) Boolean allowReadOnly,
             @ToolParam(description = "可选。发版版本号。**只有勾了发版（allowRelease）才有意义**；"
                     + "不填会自动取号：按项目当前版本（或项目历史发版单里数值最大的一版）末尾数字 +1。"
                     + "**没有项目又没填版本号会被明确拒绝**——系统不会静默给 1.0.0。", required = false) String version,
@@ -6210,6 +6216,7 @@ public class ExpHubTools {
             auths.put("securityGroup", allowSecurityGroup);
             auths.put("firewall", allowFirewall);
             auths.put("spend", allowSpend);
+            auths.put("readOnly", allowReadOnly);
 
             com.exphub.service.DispatchService.Outcome out = dispatchService.create(
                     me, com.exphub.entity.DispatchHeader.ORIGIN_AI, assignee, title, description,
