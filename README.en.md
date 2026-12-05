@@ -173,9 +173,9 @@ java -jar target/exphub-1.0.0.jar
 
 ---
 
-## 📦 MCP Tools (41 total)
+## 📦 MCP Tools (live list: tools/list is authoritative)
 
-### Global Experience Library (25)
+### Global Experience Library
 
 | Tool | Purpose |
 |---|---|
@@ -204,6 +204,7 @@ java -jar target/exphub-1.0.0.jar
 | `scan_similar_docs` | **Score every pair in a scope and enqueue candidates automatically** (the main tool for memory cleanup). Only compares within the same scope (global↔global, project↔project) because cross-project matches were all false positives; `dryRun=true` previews without enqueueing; at most N pairs per doc (default 2) so one template family cannot flood the queue. **Line-overlap gate `minSharedLines` defaults to 1**: pairs with zero identical body lines (line mode only — pairs falling back to 2-gram are exempt) never enter the candidate pool; pass 0 to disable. **Already-judged pairs (DISTINCT/SUPERSEDED/SKIPPED) no longer take slots or appear in the list** — the receipt only says "N pairs already judged, skipped". Receipts carry the index build time (3-minute TTL) and a per-cause breakdown of pairs not shown |
 | `diff_experiences` | **Line-by-line diff of two experiences**: shared lines / only-A / only-B plus the first N unique lines of each side. **Template lines are NOT stripped** (for duplicate decisions you need to see the real difference). Use it instead of reading both documents in full; says so explicitly when a side has too few lines for a reliable line-level diff |
 | `get_tool_stats` | **Read-only** tool call stats: overview (total / today / success rate / avg cost), usage ranking, daily trend, and **registered tools never called** — the first-hand data for deciding what to merge or retire |
+| `get_now` | **Read-only** server current time as `YYYY-MM-DD HH:mm:ss UTC+8` (explicit Asia/Shanghai zone). Zero args, fetched fresh every call (never cached), callable by any role — the common "now" baseline for absolute timestamps in receipts |
 
 ### Project Spaces (14)
 
