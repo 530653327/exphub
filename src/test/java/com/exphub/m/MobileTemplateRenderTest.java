@@ -121,6 +121,9 @@ class MobileTemplateRenderTest {
         // 发版标记筛选（W-20261121-000014）：Controller 必然给，缺了 @{/m/dispatch(...releaseFlag=${releaseFlag})} 会渲染失败
         ctx.setVariable("releaseFlag", "");
         ctx.setVariable("releaseFlagLabel", "未标记");
+        // 哨兵筛选（W-20261205-000022）：Controller 必然给这两个，缺了 ${assignees.isEmpty()} 或链接里的 ${assignee} 会渲染失败
+        ctx.setVariable("assignee", "");
+        ctx.setVariable("assignees", List.of("烛龙", "白泽"));
         // 每页条数：翻页条（fragments/dispatch-pager）读这两个
         ctx.setVariable("size", 10);
         ctx.setVariable("pageSizes", DispatchService.PAGE_SIZE_CHOICES);
@@ -228,6 +231,23 @@ class MobileTemplateRenderTest {
         String emptyHtml = engine().process("m/dispatch", emptyMs);
         assertTrue(emptyHtml.contains("全部里程碑"), "无里程碑数据时手机下拉仍要正常渲染");
         assertTrue(emptyHtml.contains("disabled"), "无里程碑时手机下拉应置灰");
+
+        // 哨兵（指派人）下拉 + chip 带住 assignee（W-20261205-000022）
+        assertTrue(html.contains("name=\"assignee\""), "派单列表没有哨兵下拉（name=assignee）");
+        assertTrue(html.contains("全部哨兵"), "哨兵下拉缺「全部」选项");
+        assertTrue(html.contains("value=\"烛龙\""), "哨兵下拉没渲染出库里的哨兵名");
+        WebContext withAs = context();
+        withAs.setVariable("assignee", "烛龙");
+        String withAsHtml = engine().process("m/dispatch", withAs);
+        assertTrue(withAsHtml.contains("assignee=烛龙") || withAsHtml.contains("assignee=%E7%83%9B%E9%BE%99"),
+                "切状态 chip 会丢掉 assignee：一筛选就等于把哨兵筛掉");
+        // 验收标准 4：筛出 0 条时要有明确空态，不能报错也不能只说「还没有任何单」
+        WebContext noHit = context();
+        noHit.setVariable("orders", List.of());
+        noHit.setVariable("assignee", "穷奇");
+        String noHitHtml = engine().process("m/dispatch", noHit);
+        assertTrue(noHitHtml.contains("没有指派给「穷奇」的单"),
+                "哨兵筛选无结果时空态要点名这个哨兵：" + noHitHtml.replaceAll("\\s+", " ").substring(0, 300));
     }
 
     @Test
@@ -237,6 +257,7 @@ class MobileTemplateRenderTest {
         c.setVariable("status", "DONE");
         c.setVariable("keyword", "七色");
         c.setVariable("milestone", "M1");
+        c.setVariable("assignee", "烛龙");
 
         String html = engine().process("m/dispatch", c);
         assertTrue(html.contains("上一页"), "手机派单列表没有上一页入口");
@@ -244,6 +265,8 @@ class MobileTemplateRenderTest {
         assertTrue(html.contains("page=1") && html.contains("page=3"),
                 "翻页链接没指向相邻页 —— 点一下可能原地不动");
         assertTrue(html.contains("status=DONE"), "翻页链接丢了 status：一翻页筛选就被清空");
+        assertTrue(html.contains("assignee=烛龙") || html.contains("assignee=%E7%83%9B%E9%BE%99"),
+                "翻页链接丢了 assignee：一翻页哨兵筛选就被清空（W-20261205-000022）");
         assertTrue(html.contains("milestone=M1"), "翻页链接丢了 milestone：一翻页里程碑筛选就被清空");
         // 每页条数：链接要带 size，界面上要能看见选择器（数据不足一页时靠它验证翻页）
         assertTrue(html.contains("size=10"), "翻页链接丢了 size：一翻页每页条数被打回默认");

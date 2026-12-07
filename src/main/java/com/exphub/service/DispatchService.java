@@ -621,7 +621,22 @@ public class DispatchService {
     /** 带发版态筛选的重载（后台列表页发版下拉用），与 {@link #list} 同一套条件，只多一个 release_flag。 */
     public List<DispatchHeader> list(String role, String status, String orderNo, String keyword,
                                      String milestone, String releaseFlag, int limit, int offset, String apiKey) {
-        QueryWrapper<DispatchHeader> q = buildFilter(role, status, orderNo, keyword, milestone, releaseFlag, apiKey);
+        return list(role, status, orderNo, keyword, milestone, releaseFlag, null, limit, offset, apiKey);
+    }
+
+    /**
+     * 列单 + 搜索 + 里程碑 + 发版态 + 哨兵筛选 + 分页（W-20261205-000022 加，后台要按指派的哨兵找单）。
+     *
+     * <p>assignee 与状态、关键词、里程碑、发版态都是「且」的关系；assignee 空 = 不过滤。
+     *
+     * @param limit  每页条数；<=0 表示不限条数（MCP 传 0 就是要不截断）；上限 {@link #MAX_PAGE_SIZE}
+     * @param offset 跳过前 N 条，从 0 开始；越界不报错，返回空列表
+     */
+    public List<DispatchHeader> list(String role, String status, String orderNo, String keyword,
+                                     String milestone, String releaseFlag, String assignee,
+                                     int limit, int offset, String apiKey) {
+        QueryWrapper<DispatchHeader> q = buildFilter(role, status, orderNo, keyword,
+                milestone, releaseFlag, assignee, apiKey);
         applyOrder(q, status);
         String page = limitClause(limit, offset);
         if (page != null) q.last(page);
@@ -722,7 +737,14 @@ public class DispatchService {
     /** 与带发版态筛选的 {@link #list} 同源的总数（页头「共 N 张」与翻页都读它）。 */
     public long count(String role, String status, String orderNo, String keyword,
                       String milestone, String releaseFlag, String apiKey) {
-        Long c = headerMapper.selectCount(buildFilter(role, status, orderNo, keyword, milestone, releaseFlag, apiKey));
+        return count(role, status, orderNo, keyword, milestone, releaseFlag, null, apiKey);
+    }
+
+    /** 与带哨兵筛选的 {@link #list} 同源的总数（页头「共 N 张」与翻页都读它）。 */
+    public long count(String role, String status, String orderNo, String keyword,
+                      String milestone, String releaseFlag, String assignee, String apiKey) {
+        Long c = headerMapper.selectCount(buildFilter(role, status, orderNo, keyword,
+                milestone, releaseFlag, assignee, apiKey));
         return c == null ? 0L : c;
     }
 
@@ -736,6 +758,19 @@ public class DispatchService {
                         .select("DISTINCT milestone")
                         .isNotNull("milestone").ne("milestone", ""))
                 .stream().map(DispatchHeader::getMilestone)
+                .filter(java.util.Objects::nonNull).sorted().toList();
+    }
+
+    /**
+     * 库里出现过的全部指派对象（哨兵名）：去重、去空、按名称排序。
+     * PC / 手机两端列表页的下拉共用这一个数据源，不各自拼一份 distinct（口径漂移的前车之鉴见 distinctMilestones）。
+     * 只查 assignee 一列，不拉整表。
+     */
+    public List<String> distinctAssignees() {
+        return headerMapper.selectList(new QueryWrapper<DispatchHeader>()
+                        .select("DISTINCT assignee")
+                        .isNotNull("assignee").ne("assignee", ""))
+                .stream().map(DispatchHeader::getAssignee)
                 .filter(java.util.Objects::nonNull).sorted().toList();
     }
 
@@ -795,9 +830,19 @@ public class DispatchService {
         return buildFilter(role, status, orderNo, keyword, milestone, null, apiKey);
     }
 
-    /** 带发版态的过滤条件唯一出口；旧 6 参签名委托到这里，保证筛选口径只有一份。 */
+    /** 带发版态的过滤条件唯一出口；旧 6/7 参签名委托到这里，保证筛选口径只有一份。 */
     static QueryWrapper<DispatchHeader> buildFilter(String role, String status, String orderNo,
                                                      String keyword, String milestone, String releaseFlag, String apiKey) {
+        return buildFilter(role, status, orderNo, keyword, milestone, releaseFlag, null, apiKey);
+    }
+
+    /**
+     * 全量过滤条件唯一出口（含哨兵筛选，W-20261205-000022）；
+     * 旧签名全部委托到这里，保证筛选口径只有一份。
+     */
+    static QueryWrapper<DispatchHeader> buildFilter(String role, String status, String orderNo,
+                                                     String keyword, String milestone, String releaseFlag,
+                                                     String assignee, String apiKey) {
         QueryWrapper<DispatchHeader> q = new QueryWrapper<>();
         // Key 隔离：null = 后台视角（看全部）；非 null = 只看这个 Key 的
         if (apiKey != null) q.eq("api_key", apiKey);
@@ -812,6 +857,7 @@ public class DispatchService {
         applyKeyword(q, keyword);
         applyMilestone(q, milestone);
         applyReleaseFlag(q, releaseFlag);
+        applyAssignee(q, assignee);
         return q;
     }
 
@@ -848,6 +894,17 @@ public class DispatchService {
     static void applyMilestone(QueryWrapper<DispatchHeader> q, String milestone) {
         if (milestone == null || milestone.isBlank()) return;
         q.eq("milestone", milestone.trim());
+    }
+
+    /**
+     * 哨兵（指派人）筛选条件**唯一出口**（W-20261205-000022）：空/空白不加条件，
+     * 非空按完整值精确匹配（eq，下拉选的是完整哨兵名），
+     * 与 status / keyword / milestone / releaseFlag 天然是「且」关系。
+     * 注意与 {@link #applyKeyword} 里的 {@code LIKE assignee} 区分：关键词是模糊搜，这里是精确筛。
+     */
+    static void applyAssignee(QueryWrapper<DispatchHeader> q, String assignee) {
+        if (assignee == null || assignee.isBlank()) return;
+        q.eq("assignee", assignee.trim());
     }
 
     /** 未标记筛选用这个值（四态里「未标记」对应 NULL 或空串）。 */

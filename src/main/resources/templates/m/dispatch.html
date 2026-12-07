@@ -26,7 +26,7 @@
         <div class="flex-1 min-w-0 pre-wrap text-sm" th:text="${error}"></div>
     </div>
 
-    <!-- 搜索 + 里程碑下拉：同一个 GET 表单，status/keyword/milestone 三条件一起提交（W-20261121-000010） -->
+    <!-- 搜索 + 里程碑 + 发版态 + 哨兵下拉：同一个 GET 表单，四个条件一起提交（哨兵筛选 W-20261205-000022） -->
     <form method="get" th:action="@{/m/dispatch}" class="mb-2">
         <input type="hidden" name="status" th:value="${status}">
         <div class="flex gap-2">
@@ -35,7 +35,7 @@
                    placeholder="搜单号 / 标题 / 内容 / 派给谁">
             <button type="submit" class="btn btn-sm btn-primary shrink-0">搜</button>
         </div>
-        <div class="flex gap-2 mt-2">
+        <div class="flex flex-wrap gap-2 mt-2">
             <select name="milestone" class="select select-sm select-bordered w-full bg-base-100 border-base-300"
                     th:disabled="${milestones.isEmpty()}">
                 <option value="">全部里程碑</option>
@@ -49,9 +49,15 @@
                 <option value="NONE" th:selected="${releaseFlag == 'NONE'}">无需发版</option>
                 <option value="UNMARKED" th:selected="${releaseFlag == 'UNMARKED'}">未标记</option>
             </select>
+            <select name="assignee" class="select select-sm select-bordered w-full bg-base-100 border-base-300"
+                    th:disabled="${assignees.isEmpty()}">
+                <option value="">全部哨兵</option>
+                <option th:each="a : ${assignees}" th:value="${a}" th:text="${a}"
+                        th:selected="${a == assignee}"></option>
+            </select>
             <button type="submit" class="btn btn-sm btn-primary shrink-0">筛</button>
-            <a th:if="${(keyword != null and keyword != '') or (milestone != null and milestone != '') or (releaseFlag != null and releaseFlag != '')}"
-               th:href="@{/m/dispatch(status=${status}, releaseFlag=${releaseFlag})}"
+            <a th:if="${(keyword != null and keyword != '') or (milestone != null and milestone != '') or (releaseFlag != null and releaseFlag != '') or (assignee != null and assignee != '')}"
+               th:href="@{/m/dispatch(status=${status})}"
                class="btn btn-sm btn-ghost bg-base-200 shrink-0">清空</a>
         </div>
     </form>
@@ -59,21 +65,21 @@
     <!-- 状态筛选：横向可滑。手机窄，八个按钮平铺会挤成两行小字（2026-11-17 补已完成/已取消） -->
     <div class="hscroll flex gap-2 mb-3 -mx-4 px-4">
         <a class="btn btn-sm shrink-0" th:classappend="${status == null or status == ''} ? 'btn-primary' : 'btn-ghost bg-base-200'"
-           th:href="@{/m/dispatch(keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">全部</a>
+           th:href="@{/m/dispatch(keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}">全部</a>
         <a class="btn btn-sm shrink-0" th:classappend="${status == 'REVIEWING'} ? 'btn-primary' : 'btn-ghost bg-base-200'"
-           th:href="@{/m/dispatch(status='REVIEWING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">待审核</a>
+           th:href="@{/m/dispatch(status='REVIEWING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}">待审核</a>
         <a class="btn btn-sm shrink-0" th:classappend="${status == 'READY'} ? 'btn-primary' : 'btn-ghost bg-base-200'"
-           th:href="@{/m/dispatch(status='READY', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">待接单</a>
+           th:href="@{/m/dispatch(status='READY', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}">待接单</a>
         <a class="btn btn-sm shrink-0" th:classappend="${status == 'RUNNING'} ? 'btn-primary' : 'btn-ghost bg-base-200'"
-           th:href="@{/m/dispatch(status='RUNNING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">进行中</a>
+           th:href="@{/m/dispatch(status='RUNNING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}">进行中</a>
         <a class="btn btn-sm shrink-0" th:classappend="${status == 'CONFIRMING'} ? 'btn-primary' : 'btn-ghost bg-base-200'"
-           th:href="@{/m/dispatch(status='CONFIRMING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">待确认</a>
+           th:href="@{/m/dispatch(status='CONFIRMING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}">待确认</a>
         <a class="btn btn-sm shrink-0" th:classappend="${status == 'VERIFYING'} ? 'btn-primary' : 'btn-ghost bg-base-200'"
-           th:href="@{/m/dispatch(status='VERIFYING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">待验收</a>
+           th:href="@{/m/dispatch(status='VERIFYING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}">待验收</a>
         <a class="btn btn-sm shrink-0" th:classappend="${status == 'DONE'} ? 'btn-primary' : 'btn-ghost bg-base-200'"
-           th:href="@{/m/dispatch(status='DONE', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">已完成</a>
+           th:href="@{/m/dispatch(status='DONE', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}">已完成</a>
         <a class="btn btn-sm shrink-0" th:classappend="${status == 'CANCELLED'} ? 'btn-primary' : 'btn-ghost bg-base-200'"
-           th:href="@{/m/dispatch(status='CANCELLED', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}">已取消</a>
+           th:href="@{/m/dispatch(status='CANCELLED', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}">已取消</a>
     </div>
 
     <!-- 全选当前页（2026-11-28）：只选本页已渲染的单，不跨页。切筛选 / 翻页后页面重渲染，勾选自然清空。 -->
@@ -127,11 +133,16 @@
         <svg class="w-10 h-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
         <div class="text-sm font-medium mt-1" th:if="${keyword != null and keyword != ''}"
              th:text="'没搜到含「' + ${keyword} + '」的单'">没搜到</div>
-        <div class="text-sm font-medium mt-1" th:unless="${keyword != null and keyword != ''}">这个筛选下没有单</div>
-        <div class="text-xs text-center px-8 leading-relaxed" th:if="${keyword != null and keyword != ''}">
-            换个词试试；搜的是单号、标题、内容、指派人和接单人。状态筛选会一起生效。
+        <div class="text-sm font-medium mt-1"
+             th:unless="${keyword != null and keyword != ''}"
+             th:if="${assignee != null and assignee != ''}"
+             th:text="'没有指派给「' + ${assignee} + '」的单'">没搜到</div>
+        <div class="text-sm font-medium mt-1"
+             th:unless="${(keyword != null and keyword != '') or (assignee != null and assignee != '')}">这个筛选下没有单</div>
+        <div class="text-xs text-center px-8 leading-relaxed" th:if="${(keyword != null and keyword != '') or (assignee != null and assignee != '')}">
+            换个词或换个哨兵试试；搜的是单号、标题、内容、指派人和接单人。状态筛选会一起生效。
         </div>
-        <div class="text-xs text-center px-8 leading-relaxed" th:unless="${keyword != null and keyword != ''}">
+        <div class="text-xs text-center px-8 leading-relaxed" th:unless="${(keyword != null and keyword != '') or (assignee != null and assignee != '')}">
             AI 建的单会落在「待审核」，等你通过才会派出去。
         </div>
     </div>

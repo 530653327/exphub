@@ -64,7 +64,7 @@
         <div th:if="${success}" class="alert alert-success" th:text="${success}" style="white-space:pre-line"></div>
         <div th:if="${error}" class="alert alert-danger" th:text="${error}" style="white-space:pre-line"></div>
 
-        <!-- 筛选条：搜索 + 里程碑下拉 + 八个状态（2026-11-21 补里程碑筛选 W-20261121-000010） -->
+        <!-- 筛选条：搜索 + 里程碑下拉 + 发版态 + 哨兵下拉 + 八个状态（2026-12-07 补哨兵筛选 W-20261205-000022） -->
         <div class="toolbar">
             <form method="get" th:action="@{/dispatch}" class="d-flex" style="gap:8px;flex:1;min-width:280px;max-width:560px;">
                 <input type="hidden" name="status" th:value="${status}">
@@ -89,31 +89,38 @@
                     <option value="NONE" th:selected="${releaseFlag == 'NONE'}">无需发版</option>
                     <option value="UNMARKED" th:selected="${releaseFlag == 'UNMARKED'}">未标记</option>
                 </select>
-                <a th:if="${(keyword != null and keyword != '') or (milestone != null and milestone != '') or (releaseFlag != null and releaseFlag != '')}"
+                <select name="assignee" class="form-control" style="max-width:120px;"
+                        th:disabled="${assignees.isEmpty()}"
+                        th:title="${assignees.isEmpty()} ? '库里还没有派单记录' : '按哨兵（指派对象）筛选'">
+                    <option value="">全部哨兵</option>
+                    <option th:each="a : ${assignees}" th:value="${a}" th:text="${a}"
+                            th:selected="${a == assignee}"></option>
+                </select>
+                <a th:if="${(keyword != null and keyword != '') or (milestone != null and milestone != '') or (releaseFlag != null and releaseFlag != '') or (assignee != null and assignee != '')}"
                    th:href="@{/dispatch(status=${status})}" class="btn btn-outline-secondary">清空</a>
             </form>
 
-            <a th:href="@{/dispatch(keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}" class="btn chip"
+            <a th:href="@{/dispatch(keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
                th:classappend="${status == null or status == ''} ? 'active'">全部</a>
-            <a th:href="@{/dispatch(status='REVIEWING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}" class="btn chip"
+            <a th:href="@{/dispatch(status='REVIEWING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
                th:classappend="${status == 'REVIEWING'} ? 'active'">
                 <i class="dot" style="background:#b45309"></i>待审核</a>
-            <a th:href="@{/dispatch(status='READY', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}" class="btn chip"
+            <a th:href="@{/dispatch(status='READY', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
                th:classappend="${status == 'READY'} ? 'active'">
                 <i class="dot" style="background:#1d4ed8"></i>待接单</a>
-            <a th:href="@{/dispatch(status='RUNNING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}" class="btn chip"
+            <a th:href="@{/dispatch(status='RUNNING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
                th:classappend="${status == 'RUNNING'} ? 'active'">
                 <i class="dot" style="background:#0e7490"></i>进行中</a>
-            <a th:href="@{/dispatch(status='CONFIRMING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}" class="btn chip"
+            <a th:href="@{/dispatch(status='CONFIRMING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
                th:classappend="${status == 'CONFIRMING'} ? 'active'">
                 <i class="dot" style="background:#6d28d9"></i>待确认</a>
-            <a th:href="@{/dispatch(status='VERIFYING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}" class="btn chip"
+            <a th:href="@{/dispatch(status='VERIFYING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
                th:classappend="${status == 'VERIFYING'} ? 'active'">
                 <i class="dot" style="background:#b91c1c"></i>待验收</a>
-            <a th:href="@{/dispatch(status='DONE', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}" class="btn chip"
+            <a th:href="@{/dispatch(status='DONE', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
                th:classappend="${status == 'DONE'} ? 'active'">
                 <i class="dot" style="background:#047857"></i>已完成</a>
-            <a th:href="@{/dispatch(status='CANCELLED', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag})}" class="btn chip"
+            <a th:href="@{/dispatch(status='CANCELLED', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
                th:classappend="${status == 'CANCELLED'} ? 'active'">
                 <i class="dot" style="background:#94a3b8"></i>已取消</a>
         </div>
@@ -176,11 +183,13 @@
                             <td colspan="12" class="empty-state">
                                 <i class="fas fa-inbox"></i>
                                 <p th:if="${keyword != null and keyword != ''}">没搜到含「<span th:text="${keyword}"></span>」的单</p>
-                                <p th:unless="${keyword != null and keyword != ''}">还没有任何单</p>
-                                <p class="empty-hint" th:if="${keyword != null and keyword != ''}">
-                                    换个词试试；搜的是单号、标题、内容、指派人和接单人。当前状态筛选也会一起生效。
+                                <p th:if="${(keyword == null or keyword == '') and assignee != null and assignee != ''}"
+                                   th:text="'没有指派给「' + ${assignee} + '」的单'">没有指派给该哨兵的单</p>
+                                <p th:unless="${(keyword != null and keyword != '') or (assignee != null and assignee != '')}">还没有任何单</p>
+                                <p class="empty-hint" th:if="${(keyword != null and keyword != '') or (assignee != null and assignee != '')}">
+                                    换个词或换个哨兵试试；搜的是单号、标题、内容、指派人和接单人。当前状态筛选也会一起生效。
                                 </p>
-                                <p class="empty-hint" th:unless="${keyword != null and keyword != ''}">AI 通过 dispatch_create 建单后会出现在这里，等你审核。</p>
+                                <p class="empty-hint" th:unless="${(keyword != null and keyword != '') or (assignee != null and assignee != '')}">AI 通过 dispatch_create 建单后会出现在这里，等你审核。</p>
                             </td>
                         </tr>
                     </tbody>

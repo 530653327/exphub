@@ -65,18 +65,19 @@ public class DispatchController extends BaseController {
     /** 流水页每页条数。单子要求「默认最近 200 条」，控制台日志翻页稳定靠 created_at + id。 */
     private static final int EVENT_PAGE_SIZE = 200;
 
-    /** 列表：按状态筛选 + 关键词搜索 + 里程碑筛选 + 翻页，顶部显示各状态张数。 */
+    /** 列表：按状态筛选 + 关键词搜索 + 里程碑筛选 + 发版态 + 哨兵筛选 + 翻页，顶部显示各状态张数。 */
     @GetMapping
     public String list(@RequestParam(required = false) String status,
                        @RequestParam(required = false) String keyword,
                        @RequestParam(required = false) String milestone,
                        @RequestParam(required = false) String releaseFlag,
+                       @RequestParam(required = false) String assignee,
                        @RequestParam(required = false) Integer size,
                        @RequestParam(defaultValue = "1") int page,
                        Model model) {
         // apiKey 传 null = 后台视角，看全部（后台只有越哥一个人用）
         int pageSize = DispatchService.normalizePageSize(size, PAGE_SIZE);
-        long total = dispatchService.count(null, status, null, keyword, milestone, releaseFlag, null);
+        long total = dispatchService.count(null, status, null, keyword, milestone, releaseFlag, assignee, null);
         DispatchService.PageWindow w = DispatchService.pageWindow(total, page, pageSize);
         // 页码越界就重定向到合法的 URL，而不是「URL 说第 9 页、内容其实是第 3 页」。
         // 静默截断会让地址栏和内容互相矛盾，翻页时再点上一页就像跳了一下。
@@ -86,21 +87,25 @@ public class DispatchController extends BaseController {
                     .queryParamIfPresent("status", Optional.ofNullable(blankToNull(status)))
                     .queryParamIfPresent("keyword", Optional.ofNullable(blankToNull(keyword)))
                     .queryParamIfPresent("milestone", Optional.ofNullable(blankToNull(milestone)))
-                    .queryParamIfPresent("releaseFlag", Optional.ofNullable(blankToNull(releaseFlag)));
+                    .queryParamIfPresent("releaseFlag", Optional.ofNullable(blankToNull(releaseFlag)))
+                    .queryParamIfPresent("assignee", Optional.ofNullable(blankToNull(assignee)));
             if (pageSize != PAGE_SIZE) {
                 b.queryParam("size", pageSize);
             }
             return "redirect:" + b.build().encode().toUriString();
         }
         List<DispatchHeader> orders = dispatchService.list(null, status, null, keyword,
-                milestone, releaseFlag, w.size(), w.offset(), null);
+                milestone, releaseFlag, assignee, w.size(), w.offset(), null);
         model.addAttribute("orders", orders);
         model.addAttribute("status", status);
         model.addAttribute("keyword", keyword == null ? "" : keyword.trim());
         model.addAttribute("milestone", milestone == null ? "" : milestone.trim());
         model.addAttribute("releaseFlag", releaseFlag == null ? "" : releaseFlag.trim());
+        model.addAttribute("assignee", assignee == null ? "" : assignee.trim());
         // 下拉数据源与燃尽图页共用同一个方法（W-20261121-000010），避免两处 distinct 口径漂移
         model.addAttribute("milestones", dispatchService.distinctMilestones());
+        // 哨兵下拉：与手机端共用 distinctAssignees()（W-20261205-000022）
+        model.addAttribute("assignees", dispatchService.distinctAssignees());
         model.addAttribute("counts", dispatchService.countByStatus());
         model.addAttribute("labels", statusLabels());
         // 页头与页码读的都是 count()，与列表同源 —— 不许用 orders.size() 顶替总数

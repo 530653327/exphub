@@ -164,6 +164,9 @@ class PageTemplateRenderTest {
         ctx.setVariable("keyword", keyword == null ? "" : keyword);
         ctx.setVariable("milestone", milestone == null ? "" : milestone);
         ctx.setVariable("milestones", List.of("M1", "M2"));
+        // 哨兵筛选（W-20261205-000022）：Controller 必然给这两个，缺一个 ${assignees.isEmpty()} 就炸
+        ctx.setVariable("assignee", "");
+        ctx.setVariable("assignees", List.of("烛龙", "白泽"));
         ctx.setVariable("counts", counts);
         ctx.setVariable("labels", labels);
         // 2026-11-19 分页新增的字段，Controller 必然会给 —— 少一个线上就是 500
@@ -303,6 +306,45 @@ class PageTemplateRenderTest {
         String emptyHtml = engine.process("dispatch/list", emptyMs);
         assertTrue(emptyHtml.contains("全部里程碑"), "无里程碑数据时下拉仍要正常渲染");
         assertTrue(emptyHtml.contains("disabled"), "无里程碑时下拉应置灰，而不是给一个点不动的空下拉");
+    }
+
+    @Test
+    @DisplayName("派单列表：哨兵下拉 + chip 带住 assignee，筛 0 条给明确空态（W-20261205-000022）")
+    void dispatchListShowsAssigneeAndKeepsItOnChips() {
+        SpringTemplateEngine engine = engine();
+
+        String html = engine.process("dispatch/list", dispatchContext("DONE", "", ""));
+        assertTrue(html.contains("name=\"assignee\""), "缺哨兵下拉（name=assignee）");
+        assertTrue(html.contains("全部哨兵"), "下拉缺「全部哨兵」选项");
+        assertTrue(html.contains("value=\"烛龙\""), "下拉没渲染出库里的哨兵名");
+        // 筛选 + 状态同时生效：切状态 chip 时 assignee 必须留着
+        WebContext withA = dispatchContext("DONE", "", "");
+        withA.setVariable("assignee", "烛龙");
+        String withAHtml = engine.process("dispatch/list", withA);
+        assertTrue(withAHtml.contains("assignee=烛龙") || withAHtml.contains("assignee=%E7%83%9B%E9%BE%99"),
+                "状态 chip 链接丢了 assignee：切一下状态哨兵筛选就没了");
+        assertTrue(withAHtml.contains("value=\"烛龙\"") && withAHtml.contains("selected"),
+                "选中的哨兵没有回显到下拉上");
+        assertTrue(withAHtml.contains("清空"), "带哨兵筛选时没有清空入口");
+
+        // 验收标准 4：筛出 0 条时要有明确空态（点名哨兵），不能只说「还没有任何单」
+        WebContext noHit = dispatchContext(null, "", "");
+        noHit.setVariable("assignee", "穷奇");
+        String noHitHtml = engine.process("dispatch/list", noHit);
+        int i = noHitHtml.indexOf("empty-state");
+        // 空态里哨兵名经 <span th:text> 渲染，markup 会把文字拆开 —— 剥掉标签后再断言
+        String noHitText = (i < 0 ? noHitHtml : noHitHtml.substring(i))
+                .replaceAll("<[^>]+>", "").replaceAll("\\s+", "");
+        assertTrue(noHitText.contains("没有指派给「穷奇」的单"),
+                "按哨兵筛出 0 条时缺明确空态提示。空态区文本：" + noHitText);
+        assertFalse(noHitHtml.contains(">null<"), "空态分支把 null 直接印出来了");
+
+        // 验收标准 5：库里没有哨兵数据时下拉也要正常渲染（disabled 分支）
+        WebContext emptyAs = dispatchContext(null, "", "");
+        emptyAs.setVariable("assignees", List.of());
+        String emptyAsHtml = engine.process("dispatch/list", emptyAs);
+        assertTrue(emptyAsHtml.contains("全部哨兵"), "无哨兵数据时下拉仍要正常渲染");
+        assertTrue(emptyAsHtml.contains("disabled"), "无哨兵数据时下拉应置灰");
     }
 
     // ==================== 仪表盘派单统计（2026-11-20 W-20261120-000001）====================

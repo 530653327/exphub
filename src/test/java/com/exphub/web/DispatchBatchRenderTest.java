@@ -103,6 +103,9 @@ class DispatchBatchRenderTest {
         ctx.setVariable("milestone", "");
         ctx.setVariable("milestones", List.of("M1"));
         ctx.setVariable("releaseFlag", "");
+        // 哨兵筛选（W-20261205-000022）：两个列表模板都读 assignees.isEmpty() 与 assignee，缺了渲染即 500
+        ctx.setVariable("assignee", "");
+        ctx.setVariable("assignees", List.of("烛龙", "白泽"));
         ctx.setVariable("total", 2L);
         ctx.setVariable("page", 1);
         ctx.setVariable("totalPages", 1);

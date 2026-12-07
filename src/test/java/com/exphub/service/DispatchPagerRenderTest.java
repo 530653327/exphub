@@ -139,6 +139,21 @@ class DispatchPagerRenderTest {
         assertTrue(mobile.contains("milestone=M1"), "手机翻页链接丢了 milestone");
     }
 
+    @Test
+    @DisplayName("哨兵筛选在翻页时必须带住 —— PC 与手机两个端都不能丢（W-20261205-000022）")
+    void pagerKeepsAssignee() {
+        Context ctx = model(2, 3, 41, 21, 40, 20);
+        ctx.setVariable("assignee", "烛龙");
+        String pc = render("pc", ctx);
+        assertTrue(pc.contains("assignee=烛龙"), "PC 翻页链接丢了 assignee：一翻页哨兵筛选就被清空");
+        String mobile = render("m", ctx);
+        assertTrue(mobile.contains("assignee=烛龙"), "手机翻页链接丢了 assignee");
+        // 空哨兵：链接构造器行为与 Spring 一致（null/空参数不拼），不能渲染出 assignee=
+        Context empty = model(1, 1, 19, 1, 19, 20);
+        assertFalse(render("pc", empty).contains("assignee="),
+                "空哨兵不该在翻页链接里留 assignee= 空参数");
+    }
+
     /**
      * 最小链接构造器：{@code @{/x(a=${a})}} → {@code /x?a=...}，**值为 null 的参数不拼**。
      *
