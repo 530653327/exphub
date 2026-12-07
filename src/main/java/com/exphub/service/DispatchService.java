@@ -92,6 +92,10 @@ public class DispatchService {
             java.util.Map.entry("yinglong", "应龙"),
             // 2026-11-26：蛟龙（项目 33 天津中医药大学校友会）上岗，别名与 ASSIGNABLE_ROLES 同步加。
             java.util.Map.entry("jiaolong", "蛟龙"),
+            // 2026-12-07 W-20261207-000002：夫诸（fuzhu）上岗第一单 W-20261207-000001 查不到，
+            // 与应龙/蛟龙同款根因：dispatch_list 按 code 匹配 assignee='夫诸' 必然落空。
+            // 别名与 ASSIGNABLE_ROLES 必须同步加，否则后台也选不到它。
+            java.util.Map.entry("fuzhu", "夫诸"),
             java.util.Map.entry("yuege", "越哥"),
             java.util.Map.entry("human", "越哥"));
 
@@ -1694,7 +1698,7 @@ public class DispatchService {
      */
     public static final List<String> ASSIGNABLE_ROLES = List.of(
             "白泽", "烛龙", "貔貅", "睚眦", "麒麟", "凤凰",
-            "重明鸟", "九尾狐", "帝江", "穷奇", "陆吾", "饕餮", "应龙", "蛟龙");
+            "重明鸟", "九尾狐", "帝江", "穷奇", "陆吾", "饕餮", "应龙", "蛟龙", "夫诸");
 
     /**
      * 审核通过：REVIEWING → READY。

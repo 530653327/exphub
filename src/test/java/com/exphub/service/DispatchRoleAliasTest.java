@@ -56,6 +56,14 @@ class DispatchRoleAliasTest {
     }
 
     @Test
+    @DisplayName("fuzhu 归一成「夫诸」，且在后台可指派清单里（W-20261207-000002）")
+    void fuzhuIsMappedAndAssignable() {
+        assertEquals("夫诸", DispatchService.canonicalRole("fuzhu"));
+        assertEquals("夫诸", DispatchService.canonicalRole("  FuZhu "));
+        assertTrue(DispatchService.ASSIGNABLE_ROLES.contains("夫诸"));
+    }
+
+    @Test
     @DisplayName("未知角色原样返回 —— 不许静默改成别人，否则认领会走到错的人身上")
     void unknownRolePassesThrough() {
         assertEquals("zzz-not-a-role", DispatchService.canonicalRole("zzz-not-a-role"));
