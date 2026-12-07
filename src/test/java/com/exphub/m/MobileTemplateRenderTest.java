@@ -251,6 +251,34 @@ class MobileTemplateRenderTest {
     }
 
     @Test
+    @DisplayName("派单筛选默认折叠：首屏只给筛选入口，点按展开后原筛选仍可用（W-20261207-000019）")
+    void dispatchFilterIsFoldedByDefault() {
+        String html = engine().process("m/dispatch", context());
+
+        int open = html.indexOf("<details class=\"dispatch-filter\"");
+        assertTrue(open >= 0, "手机派单列表没有默认折叠的筛选容器：" + html.substring(0, Math.min(500, html.length())));
+        int close = html.indexOf("</details>", open);
+        assertTrue(close > open, "筛选容器没有闭合标签，页面会被浏览器截断");
+        String detailsTag = html.substring(open, html.indexOf('>', open) + 1);
+        assertTrue(detailsTag.contains("id=\"dispatch-filter\""), "筛选容器缺少稳定 id，无法定位验收");
+        assertFalse(detailsTag.contains(" open"), "筛选区带了 open 属性，首屏不是折叠态：" + detailsTag);
+        assertTrue(html.contains("筛选"), "缺少「筛选」入口文案");
+
+        int keyword = html.indexOf("name=\"keyword\"", open);
+        int assignee = html.indexOf("name=\"assignee\"", open);
+        int statusChip = html.indexOf("status=REVIEWING", open);
+        assertTrue(keyword > open && keyword < close, "关键词搜索框不在折叠区内，首屏仍占空间");
+        assertTrue(assignee > open && assignee < close, "哨兵下拉不在折叠区内，首屏仍占空间");
+        assertTrue(statusChip > open && statusChip < close, "状态 chip 不在折叠区内，首屏仍占空间");
+
+        int listBody = html.indexOf("id=\"m-batch-all\"");
+        assertTrue(listBody > close, "列表主体必须排在折叠筛选区之后，打开页面直接看到单");
+        String detailsHtml = html.substring(open, close);
+        assertFalse(detailsHtml.contains("localStorage") || detailsHtml.contains("sessionStorage"),
+                "筛选容器里不许写 localStorage/sessionStorage 记住展开态：每次进页面都要默认折叠");
+    }
+
+    @Test
     @DisplayName("派单列表翻页：手机上有上一页/下一页，且不许丢 status 与 keyword")
     void dispatchPagerKeepsFilters() {
         WebContext c = context();

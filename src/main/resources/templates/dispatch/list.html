@@ -64,66 +64,73 @@
         <div th:if="${success}" class="alert alert-success" th:text="${success}" style="white-space:pre-line"></div>
         <div th:if="${error}" class="alert alert-danger" th:text="${error}" style="white-space:pre-line"></div>
 
-        <!-- 筛选条：搜索 + 里程碑下拉 + 发版态 + 哨兵下拉 + 八个状态（2026-12-07 补哨兵筛选 W-20261205-000022） -->
-        <div class="toolbar">
-            <form method="get" th:action="@{/dispatch}" class="d-flex" style="gap:8px;flex:1;min-width:280px;max-width:560px;">
-                <input type="hidden" name="status" th:value="${status}">
-                <div class="input-group" style="max-width:260px;">
-                    <input type="text" class="form-control" name="keyword" th:value="${keyword}"
-                           placeholder="搜单号 / 标题 / 内容 / 派给谁">
-                    <div class="input-group-append">
-                        <button class="btn btn-outline-secondary" type="submit"><i class="fas fa-search"></i></button>
+        <!-- 筛选条默认折叠（W-20261207-000019）：只留「筛选」入口，点按才展开。
+             展开后原有搜索 / 里程碑 / 发版态 / 哨兵下拉和八个状态 chip 全部保留在 details 内，
+             翻页链接由各自模板继续带参；details 不用 open 属性，刷新后回到默认折叠。 -->
+        <details class="dispatch-filter" id="dispatch-filter">
+            <summary class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center mb-2">
+                <i class="fas fa-filter mr-1"></i>筛选
+            </summary>
+            <div class="toolbar">
+                <form method="get" th:action="@{/dispatch}" class="d-flex" style="gap:8px;flex:1;min-width:280px;max-width:560px;">
+                    <input type="hidden" name="status" th:value="${status}">
+                    <div class="input-group" style="max-width:260px;">
+                        <input type="text" class="form-control" name="keyword" th:value="${keyword}"
+                               placeholder="搜单号 / 标题 / 内容 / 派给谁">
+                        <div class="input-group-append">
+                            <button class="btn btn-outline-secondary" type="submit"><i class="fas fa-search"></i></button>
+                        </div>
                     </div>
-                </div>
-                <select name="milestone" class="form-control" style="max-width:180px;"
-                        th:disabled="${milestones.isEmpty()}"
-                        th:title="${milestones.isEmpty()} ? '库里还没有带里程碑的单' : '按里程碑筛选'">
-                    <option value="">全部里程碑</option>
-                    <option th:each="ms : ${milestones}" th:value="${ms}" th:text="${ms}"
-                            th:selected="${ms == milestone}"></option>
-                </select>
-                <select name="releaseFlag" class="form-control" style="max-width:130px;" th:title="'按发版标记筛选'">
-                    <option value="">全部发版</option>
-                    <option value="NEED" th:selected="${releaseFlag == 'NEED'}">需发版</option>
-                    <option value="RELEASED" th:selected="${releaseFlag == 'RELEASED'}">已发版</option>
-                    <option value="NONE" th:selected="${releaseFlag == 'NONE'}">无需发版</option>
-                    <option value="UNMARKED" th:selected="${releaseFlag == 'UNMARKED'}">未标记</option>
-                </select>
-                <select name="assignee" class="form-control" style="max-width:120px;"
-                        th:disabled="${assignees.isEmpty()}"
-                        th:title="${assignees.isEmpty()} ? '库里还没有派单记录' : '按哨兵（指派对象）筛选'">
-                    <option value="">全部哨兵</option>
-                    <option th:each="a : ${assignees}" th:value="${a}" th:text="${a}"
-                            th:selected="${a == assignee}"></option>
-                </select>
-                <a th:if="${(keyword != null and keyword != '') or (milestone != null and milestone != '') or (releaseFlag != null and releaseFlag != '') or (assignee != null and assignee != '')}"
-                   th:href="@{/dispatch(status=${status})}" class="btn btn-outline-secondary">清空</a>
-            </form>
+                    <select name="milestone" class="form-control" style="max-width:180px;"
+                            th:disabled="${milestones.isEmpty()}"
+                            th:title="${milestones.isEmpty()} ? '库里还没有带里程碑的单' : '按里程碑筛选'">
+                        <option value="">全部里程碑</option>
+                        <option th:each="ms : ${milestones}" th:value="${ms}" th:text="${ms}"
+                                th:selected="${ms == milestone}"></option>
+                    </select>
+                    <select name="releaseFlag" class="form-control" style="max-width:130px;" th:title="'按发版标记筛选'">
+                        <option value="">全部发版</option>
+                        <option value="NEED" th:selected="${releaseFlag == 'NEED'}">需发版</option>
+                        <option value="RELEASED" th:selected="${releaseFlag == 'RELEASED'}">已发版</option>
+                        <option value="NONE" th:selected="${releaseFlag == 'NONE'}">无需发版</option>
+                        <option value="UNMARKED" th:selected="${releaseFlag == 'UNMARKED'}">未标记</option>
+                    </select>
+                    <select name="assignee" class="form-control" style="max-width:120px;"
+                            th:disabled="${assignees.isEmpty()}"
+                            th:title="${assignees.isEmpty()} ? '库里还没有派单记录' : '按哨兵（指派对象）筛选'">
+                        <option value="">全部哨兵</option>
+                        <option th:each="a : ${assignees}" th:value="${a}" th:text="${a}"
+                                th:selected="${a == assignee}"></option>
+                    </select>
+                    <a th:if="${(keyword != null and keyword != '') or (milestone != null and milestone != '') or (releaseFlag != null and releaseFlag != '') or (assignee != null and assignee != '')}"
+                       th:href="@{/dispatch(status=${status})}" class="btn btn-outline-secondary">清空</a>
+                </form>
 
-            <a th:href="@{/dispatch(keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
-               th:classappend="${status == null or status == ''} ? 'active'">全部</a>
-            <a th:href="@{/dispatch(status='REVIEWING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
-               th:classappend="${status == 'REVIEWING'} ? 'active'">
-                <i class="dot" style="background:#b45309"></i>待审核</a>
-            <a th:href="@{/dispatch(status='READY', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
-               th:classappend="${status == 'READY'} ? 'active'">
-                <i class="dot" style="background:#1d4ed8"></i>待接单</a>
-            <a th:href="@{/dispatch(status='RUNNING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
-               th:classappend="${status == 'RUNNING'} ? 'active'">
-                <i class="dot" style="background:#0e7490"></i>进行中</a>
-            <a th:href="@{/dispatch(status='CONFIRMING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
-               th:classappend="${status == 'CONFIRMING'} ? 'active'">
-                <i class="dot" style="background:#6d28d9"></i>待确认</a>
-            <a th:href="@{/dispatch(status='VERIFYING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
-               th:classappend="${status == 'VERIFYING'} ? 'active'">
-                <i class="dot" style="background:#b91c1c"></i>待验收</a>
-            <a th:href="@{/dispatch(status='DONE', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
-               th:classappend="${status == 'DONE'} ? 'active'">
-                <i class="dot" style="background:#047857"></i>已完成</a>
-            <a th:href="@{/dispatch(status='CANCELLED', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
-               th:classappend="${status == 'CANCELLED'} ? 'active'">
-                <i class="dot" style="background:#94a3b8"></i>已取消</a>
-        </div>
+                <a th:href="@{/dispatch(keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
+                   th:classappend="${status == null or status == ''} ? 'active'">全部</a>
+                <a th:href="@{/dispatch(status='REVIEWING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
+                   th:classappend="${status == 'REVIEWING'} ? 'active'">
+                    <i class="dot" style="background:#b45309"></i>待审核</a>
+                <a th:href="@{/dispatch(status='READY', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
+                   th:classappend="${status == 'READY'} ? 'active'">
+                    <i class="dot" style="background:#1d4ed8"></i>待接单</a>
+                <a th:href="@{/dispatch(status='RUNNING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
+                   th:classappend="${status == 'RUNNING'} ? 'active'">
+                    <i class="dot" style="background:#0e7490"></i>进行中</a>
+                <a th:href="@{/dispatch(status='CONFIRMING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
+                   th:classappend="${status == 'CONFIRMING'} ? 'active'">
+                    <i class="dot" style="background:#6d28d9"></i>待确认</a>
+                <a th:href="@{/dispatch(status='VERIFYING', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
+                   th:classappend="${status == 'VERIFYING'} ? 'active'">
+                    <i class="dot" style="background:#b91c1c"></i>待验收</a>
+                <a th:href="@{/dispatch(status='DONE', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
+                   th:classappend="${status == 'DONE'} ? 'active'">
+                    <i class="dot" style="background:#047857"></i>已完成</a>
+                <a th:href="@{/dispatch(status='CANCELLED', keyword=${keyword}, milestone=${milestone}, releaseFlag=${releaseFlag}, assignee=${assignee})}" class="btn chip"
+                   th:classappend="${status == 'CANCELLED'} ? 'active'">
+                    <i class="dot" style="background:#94a3b8"></i>已取消</a>
+            </div>
+        </details>
 
         <div class="card list-card">
             <div class="card-body p-0">
