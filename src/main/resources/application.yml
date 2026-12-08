@@ -161,13 +161,15 @@ exphub:
   #          每行前置 checkbox（PC 表格 / 手机卡片），勾选后批量执行四个既有动作
   #          （审核通过 / 验收通过 / 验收驳回 / 取消整单），逐单走 DispatchService 单条 @Transactional，
   #          一张失败只跳过那张。没有 setStatus；参数层不合格整批不执行。工具数 50 不变。
+  # 2.5.32 = 下线 get_now，工具数 51 → 50（W-20261208-000001）：红线 13 的 50 上限恢复；
+  #          回执仍给绝对时间，需要判断「距今多久」由调用方自行现取，服务端不再提供当前时间工具。
   # 2.5.31 = 派单列表筛选区默认折叠（W-20261207-000019）：PC /dispatch 与手机 /m/dispatch
   #          用原生 details/summary 收起筛选表单与状态 chip，首屏直接给列表；点按展开/收起，
   #          不做本地持久化，筛选参数、翻页链接与批量控件保持不变。
   # 2.5.30 = 派单角色别名补 fuzhu→夫诸（W-20261207-000002）：夫诸上岗第一单
   #          W-20261207-000001 查不到，dispatch_list 按 code 匹配 assignee='夫诸' 落空。
   #          ROLE_ALIASES 与 ASSIGNABLE_ROLES 同步补映射，DispatchRoleAliasTest 加一条守卫。
-  version: 2.5.31
+  version: 2.5.32
   # 工具统计口径（2026-11-19 加）
   tool-stats:
     # 不写逐次埋点的工具（逗号分隔）。改这里就同时影响「是否写 call_logs」与「零调用清单」，

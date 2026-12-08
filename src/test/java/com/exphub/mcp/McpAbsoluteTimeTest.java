@@ -3,16 +3,14 @@ package com.exphub.mcp;
 import com.exphub.entity.Doc;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.tool.annotation.Tool;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -20,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>为什么必须纯函数 + 源码守卫：相对时间的失效是<b>静默</b>的 —— 编译不报错、回执也照出，
  * 只是模型拿到「21 天前」后拿自己那轮的「现在」去换算，轮内连续调用十几分钟就算错（#4583）。
- * 三件事必须钉死：格式本身、get_now 工具确实零参数可全角色调用、回执代码里不再拼相对时间。
+ * 三件事必须钉死：格式本身、回执代码里不再拼相对时间、get_now 已下线不再暴露 @Tool。
  */
 class McpAbsoluteTimeTest {
 
@@ -53,21 +51,14 @@ class McpAbsoluteTimeTest {
     }
 
     @Test
-    @DisplayName("get_now 是零参数 @Tool；注册表不按角色过滤 → 全角色可见")
-    void getNowIsZeroArgToolVisibleToAllRoles() throws Exception {
-        var m = ExpHubTools.class.getMethod("getNow");
-        assertEquals(0, m.getParameterCount(), "get_now 必须零参数，否则不同角色/schema 会拒");
-        Tool t = m.getAnnotation(Tool.class);
-        assertNotNull(t, "getNow 必须标 @Tool，否则不进 tools/list");
-        assertEquals("get_now", t.name());
-        String out = new ExpHubTools().getNow();
-        assertTrue(out.contains(McpTimeFormat.now().substring(0, 19)), out);
-        assertTrue(out.contains("UTC+8"), out);
-
-        // ExpHub 的工具注册只扫描 @Tool，不做角色过滤 —— 这是「加入全部角色允许集”的落地方式
-        String registry = Files.readString(
-                Path.of("src/main/java/com/exphub/mcp/McpToolRegistry.java"), StandardCharsets.UTF_8);
-        assertFalse(registry.contains("role"), "注册表出现角色过滤，get_now 可能被某角色拒：" + registry);
+    @DisplayName("get_now 已下线：ExpHubTools 不再有 getNow 方法，也不注册 @Tool(name=\"get_now\")")
+    void getNowToolIsRemoved() throws Exception {
+        assertThrows(NoSuchMethodException.class, () -> ExpHubTools.class.getMethod("getNow"),
+                "get_now 已于 W-20261208-000001 下线，方法不能再暴露");
+        String tools = Files.readString(
+                Path.of("src/main/java/com/exphub/mcp/ExpHubTools.java"), StandardCharsets.UTF_8);
+        assertFalse(tools.contains("@Tool(name = \"get_now\""),
+                "源码里还有 get_now 的 @Tool 注册，工具数会回到 51：" + tools);
     }
 
     @Test

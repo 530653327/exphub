@@ -4489,11 +4489,11 @@ public class ExpHubTools {
             if (r.indexBuiltAt() != null && !r.indexBuiltAt().isBlank()) {
                 // W-20261205-000020：原来写「距今 N 秒」，这个 N 是回执生成那一刻算的，
                 // 模型读到时已经过了几秒到十几分钟（#4583）。改成绝对时间点，
-                // 当前时刻由调用方调 get_now 现取对比，不信回执里算好的秒数差。
+                // 当前时刻由调用方自行现取对比，不信回执里算好的秒数差。
                 sb.append("**数据时间**: 索引生成于 ").append(r.indexBuiltAt())
                   .append(McpTimeFormat.ZONE_LABEL)
                   .append("；索引 TTL ").append(SimilarityService.INDEX_TTL_SECONDS)
-                  .append(" 秒 —— 当前时刻请调用 get_now 现取对比；刚改过文档时，这里最多可能差 ")
+                  .append(" 秒 —— 需要对比当前时刻请自行现取；刚改过文档时，这里最多可能差 ")
                   .append(SimilarityService.INDEX_TTL_SECONDS).append(" 秒）。\n");
             }
             // ⚠️ 2026-10-26 13:0x 阁主第 4 条：他**逐条读完 12 条才发现是 0 条需要处理**。
@@ -5783,7 +5783,7 @@ public class ExpHubTools {
             // 否则他没法区分「这个数是实时的」和「这个数可能是 3 分钟前的」。
             sb.append("**数据时间**: 直读主表 ")
               .append(McpTimeFormat.now())
-              .append("（无索引缓存，不存在 TTL 偏差；需要对比当前时刻请调用 get_now）\n");
+              .append("（无索引缓存，不存在 TTL 偏差；需要对比当前时刻请自行现取）\n");
             // ⚠️ 2026-10-26 16:5x：被排除的待删项要**说出来**。
             //    否则「共 N 条」与后台待删队列对不上，数字又不闭合了（阁主的老要求）。
             if (pendingDelete > 0) {
@@ -6516,27 +6516,5 @@ public class ExpHubTools {
             callLogService.incrementFailCalls();
             return "推进失败: " + e.getClass().getSimpleName() + " - " + e.getMessage();
         }
-    }
-
-    /**
-     * 服务器当前时间（W-20261205-000020）。
-     *
-     * <p>为什么需要它：回执统一改成绝对时间后，调用方要判断「这个时间距今多久」就得现取一次当前时刻。
-     * 不能靠客户端自己注入的那一次 —— 忆阁每轮只在开头注入一次，轮内连续调用会过去十几分钟，
-     * 模型拿开头那一刻换算会把一小时前说成昨天（#4583 实测）。本工具无参数、零副作用、
-     * 显式 Asia/Shanghai 时区、每次现取不进任何缓存，连续两次秒数不同即「非缓存」的证据。
-     *
-     * <p>角色允许集：{@link McpToolRegistry} 扫描 ExpHubTools 上全部 {@code @Tool} 方法，
-     * 不按角色过滤；{@code MethodToolCallbackProvider} 也把它们全部暴露给 tools/list。
-     * 因此 get_now 对阁主 / 白泽 / 烛龙 / 陆吾 / 穷奇等全部角色天然可见，
-     * 不存在「因角色白名单被拒」的可能，无需维护单独的允许集清单。
-     */
-    @Tool(name = "get_now",
-          description = "【只读】返回服务器当前时间「YYYY-MM-DD HH:mm:ss UTC+8」（Asia/Shanghai 显式时区）。"
-                      + "无参数、零副作用、每次现取不缓存 —— 连续两次调用秒数会不同。"
-                      + "用于给回执里的绝对时间提供统一的现取基准，任何角色都可调用。")
-    public String getNow() {
-        return "**服务器当前时间**: " + McpTimeFormat.now() + "\n"
-             + "（时区 Asia/Shanghai / UTC+8；每次现取、未走缓存，任何角色可调用）";
     }
 }
