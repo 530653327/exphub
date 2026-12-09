@@ -116,6 +116,9 @@
             <br>
             <b>统计排除：</b>
             <span th:text="${excluded != null ? excluded.text : ''}">已排除哨兵轮询；真实读信仍计入。</span>
+            <br><b>排除规则（配置化）：</b>
+            <span th:text="${excluded != null ? excluded.rulesText : ''}">mail_start 按行排除。</span>
+            <br><b>口径说明：</b>榜与累计总数只算当前注册工具；不在统计口径的工具历史行在下方单列，不删、不计入榜。
             <b>mail_start 已下线</b>——信箱功能于 2026-11-16 整体移除，历史轮询记录仍按行排除，不会出现在使用榜与零调用清单里。
             <b>dispatch_list 不再写埋点</b>——哨兵每回合开工都会调它（7 天 4.5 万次），会把其它工具压成 1% 以下的噪音；
             自 2026-11-19 起它的调用不再写 <code>call_logs</code>，所以也不占榜、不进零调用清单。
@@ -213,11 +216,18 @@
                             </div>
                             <div class="desc" th:text="${t.description}">-</div>
                         </div>
-                        <div th:if="${not #lists.isEmpty(unknownCalled)}" class="mt-3">
+                        <div th:if="${not #lists.isEmpty(retiredWindow)}" class="mt-3">
                             <div class="text-warning font-weight-bold mb-1">
-                                <i class="fas fa-exclamation-triangle mr-1"></i>有调用但未在代码中注册（改名或已删除的残留）：
+                                <i class="fas fa-history mr-1"></i>不计入统计的工具历史行（不计入榜，历史行保留不删）：
                             </div>
-                            <span th:each="n : ${unknownCalled}" class="badge badge-warning mr-1" th:text="${n}">-</span>
+                            <div th:each="r : ${retiredWindow}" class="zero-item">
+                                <div class="d-flex justify-content-between">
+                                    <span class="tool-name" th:text="${r.toolName}">-</span>
+                                    <span class="badge-zero" th:text="${r.calls} + ' 次'">0 次</span>
+                                </div>
+                                <div class="desc" th:text="'最后调用 ' + ${r.lastCallAtText}">-</div>
+                            </div>
+                            <div class="desc">滑出统计窗口自然归零；dispatch_list 是停写埋点不是下线，判断哨兵在不在开工看派单列表。</div>
                         </div>
                     </div>
                 </div>

@@ -57,6 +57,27 @@ public interface CallLogMapper extends BaseMapper<CallLog> {
 
     // ===== 工具维度统计（action='TOOL'，由 ToolCallAspect 写入）=====
 
+    /** 每个工具的全量调用（用于把「当前工具」与「已下线历史行」分开，且支持 Java 二次过滤）。 */
+    @Select("SELECT tool_name AS toolName, COUNT(*) AS calls, " +
+            "SUM(CASE WHEN is_poll = 0 THEN 1 ELSE 0 END) AS includedRows, " +
+            "SUM(CASE WHEN is_poll IS NULL OR is_poll = 1 THEN 1 ELSE 0 END) AS excludedRows, " +
+            "SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successCalls, " +
+            "ROUND(AVG(cost_ms)) AS avgCostMs, " +
+            "MAX(cost_ms) AS maxCostMs, MAX(created_at) AS lastCallAt " +
+            "FROM call_logs WHERE action = 'TOOL' AND tool_name IS NOT NULL " +
+            "AND " + ToolPollPolicy.EXCLUDE_POLL_SQL + " " +
+            "GROUP BY tool_name")
+    List<Map<String, Object>> getToolTotalsByTool();
+
+    /** 今天每个工具的调用（与 getToolTotalsByTool 同口径，供「今日」拆分当前工具/已下线历史行）。 */
+    @Select("SELECT tool_name AS toolName, COUNT(*) AS calls, " +
+            "SUM(CASE WHEN is_poll = 0 THEN 1 ELSE 0 END) AS includedRows " +
+            "FROM call_logs WHERE action = 'TOOL' AND tool_name IS NOT NULL " +
+            "AND DATE(created_at) = CURDATE() " +
+            "AND " + ToolPollPolicy.EXCLUDE_POLL_SQL + " " +
+            "GROUP BY tool_name")
+    List<Map<String, Object>> getToolTodayByTool();
+
     /** 工具总览：总调用、今日、成功数、平均耗时、有调用的工具数 */
     @Select("SELECT COUNT(*) AS total, " +
             "SUM(CASE WHEN DATE(created_at) = CURDATE() THEN 1 ELSE 0 END) AS today, " +
@@ -68,6 +89,8 @@ public interface CallLogMapper extends BaseMapper<CallLog> {
 
     /** 工具使用榜（按调用次数倒序） */
     @Select("SELECT tool_name AS toolName, COUNT(*) AS calls, " +
+            "SUM(CASE WHEN is_poll = 0 THEN 1 ELSE 0 END) AS includedRows, " +
+            "SUM(CASE WHEN is_poll IS NULL OR is_poll = 1 THEN 1 ELSE 0 END) AS excludedRows, " +
             "SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successCalls, " +
             "ROUND(AVG(cost_ms)) AS avgCostMs, " +
             "MAX(cost_ms) AS maxCostMs, " +
@@ -80,7 +103,17 @@ public interface CallLogMapper extends BaseMapper<CallLog> {
             "GROUP BY tool_name ORDER BY calls DESC")
     List<Map<String, Object>> getToolRanking(@Param("days") int days);
 
-    /** 每日工具调用趋势（含当日活跃工具数） */
+    /** 每日工具调用趋势（含当日活跃工具数）；按天×工具分组，供 Java 层按注册表过滤已下线工具。 */
+    @Select("SELECT DATE(created_at) AS date, tool_name AS toolName, " +
+            "COUNT(*) AS calls, " +
+            "SUM(CASE WHEN is_poll = 0 THEN 1 ELSE 0 END) AS includedRows " +
+            "FROM call_logs WHERE action = 'TOOL' AND tool_name IS NOT NULL " +
+            "AND " + ToolPollPolicy.EXCLUDE_POLL_SQL + " " +
+            "AND created_at >= DATE_SUB(CURDATE(), INTERVAL #{days} DAY) " +
+            "GROUP BY DATE(created_at), tool_name ORDER BY date ASC")
+    List<Map<String, Object>> getToolDailyTrendByTool(@Param("days") int days);
+
+    /** 每日工具调用趋势（全量口径，未按注册表过滤；保留给需要原始曲线的调用方） */
     @Select("SELECT DATE(created_at) AS date, COUNT(*) AS calls, " +
             "COUNT(DISTINCT tool_name) AS tools " +
             "FROM call_logs WHERE action = 'TOOL' " +

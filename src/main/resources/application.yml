@@ -171,12 +171,28 @@ exphub:
   # 2.5.30 = 派单角色别名补 fuzhu→夫诸（W-20261207-000002）：夫诸上岗第一单
   #          W-20261207-000001 查不到，dispatch_list 按 code 匹配 assignee='夫诸' 落空。
   #          ROLE_ALIASES 与 ASSIGNABLE_ROLES 同步补映射，DispatchRoleAliasTest 加一条守卫。
-  version: 2.5.34
+  # 2.5.35 = call_logs 第一批止血：榜与累计总数按当前注册表过滤、已下线工具历史行单列；
+  #          按行排除规则配置化（mode/原因/生效时间）；归档表与执行日志表就绪（默认关闭待 DDL 窗口）。
+  # 2.5.34 = 经验使用埋点 HIT/READ/FEEDBACK + /exp-usage 看板（W-20261209-000024）。
+  version: 2.5.35
   # 工具统计口径（2026-11-19 加）
   tool-stats:
     # 不写逐次埋点的工具（逗号分隔）。改这里就同时影响「是否写 call_logs」与「零调用清单」，
     # 不需要改代码；置空 = 恢复埋点。加工具名之前先问一句：它的**每一次**调用都不携带判断价值吗？
     skip-telemetry: ${EXPHUB_TOOL_SKIP_TELEMETRY:dispatch_list}
+    # 按行排除轮询的工具（逗号分隔），配套 mode/原因/生效时间见 ToolPollPolicy.rulesText()。
+    # 空串 = 不排除任何工具；默认 mail_start 与 EXCLUDE_POLL_SQL 编译期兜底一致。
+    poll-excluded-tools: ${EXPHUB_TOOL_POLL_EXCLUDED:mail_start}
+    poll-excluded-since: ${EXPHUB_TOOL_POLL_EXCLUDED_SINCE:2026-11-15}
+    poll-excluded-by: ${EXPHUB_TOOL_POLL_EXCLUDED_BY:越哥}
+
+  # call_logs 归档（W-20261209-000030 B5）：DDL 确认窗口前保持 false。
+  # 迁移脚本：sql/migrations/migration_20261209_call_logs_archive.sql
+  call-log-archive:
+    enabled: ${EXPHUB_CALL_LOG_ARCHIVE_ENABLED:false}
+    tool-retention-days: ${EXPHUB_CALL_LOG_TOOL_RETENTION_DAYS:90}
+    biz-retention-days: ${EXPHUB_CALL_LOG_BIZ_RETENTION_DAYS:730}
+    cron: ${EXPHUB_CALL_LOG_ARCHIVE_CRON:0 0 2 1 * *}
 
   # 派单只读 JSON API（W-20261120-000025）：/api/dispatch/events 与 /api/dispatch/orders
   # 给忆阁右栏看操作流水用。专用只读 token，不复用 MCP 那把能写全库的 Key。

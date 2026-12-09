@@ -151,6 +151,25 @@ CREATE TABLE IF NOT EXISTS call_logs (
     INDEX idx_tool_poll (tool_name, is_poll, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='调用日志表';
 
+-- 归档表：结构与 call_logs 一致，额外带归档月份；归档任务先插后删、核对行数。
+CREATE TABLE IF NOT EXISTS call_logs_archive LIKE call_logs;
+ALTER TABLE call_logs_archive
+    ADD COLUMN archived_month CHAR(7) NULL COMMENT '归档月份 yyyy-MM' AFTER created_at,
+    ADD INDEX idx_archive_month (archived_month, created_at);
+
+-- 归档执行日志：每次运行写一行，失败也要留痕（定时任务静默失败是 #9 的教训）。
+CREATE TABLE IF NOT EXISTS call_log_archive_run (
+    id             BIGINT PRIMARY KEY AUTO_INCREMENT,
+    archive_month  CHAR(7) NOT NULL COMMENT '本次处理的归档月份 yyyy-MM',
+    candidate_rows INT NOT NULL DEFAULT 0 COMMENT '本轮待归档行数',
+    inserted_rows  INT NOT NULL DEFAULT 0 COMMENT '实际插入归档表行数',
+    deleted_rows   INT NOT NULL DEFAULT 0 COMMENT '实际从主表删除行数',
+    cost_ms        INT NOT NULL DEFAULT 0 COMMENT '耗时毫秒',
+    status         VARCHAR(16) NOT NULL COMMENT 'SUCCESS / FAIL / MISMATCH',
+    error_msg      VARCHAR(500) DEFAULT NULL COMMENT '失败原因',
+    created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='调用日志归档执行日志';
+
 -- ============================================================
 -- 6. 经验模板表
 -- ============================================================
@@ -320,6 +339,31 @@ CREATE TABLE IF NOT EXISTS dispatch_item (
   KEY idx_dispatch_item_header (header_id, seq),
   KEY idx_dispatch_item_order (order_no, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='派单执行记录：一次模型唤醒一行';
+
+-- 派单附件（2026-12-09 W-20261209-000031）：文件在磁盘，本表只存元数据与抽取结果。
+-- Key 隔离不存 api_key：归属靠 order_no → dispatch_header.api_key 判定，读附件的 SQL 必须 join header 带 api_key 条件。
+-- parse_error 用 TEXT 防超长（AGENTS.md 第 2 章 #627）。
+CREATE TABLE IF NOT EXISTS dispatch_attachment (
+  id           BIGINT        NOT NULL AUTO_INCREMENT,
+  header_id    BIGINT        NOT NULL COMMENT '所属 dispatch_header.id',
+  order_no     VARCHAR(32)   NOT NULL COMMENT '单号 W-YYYYMMDD-NNNNNN，冗余一份便于按单号查',
+  item_id      BIGINT        NULL     COMMENT '上传时所在的那一轮 dispatch_item.id，可空（待审核阶段上传时没有）',
+  orig_name    VARCHAR(255)  NOT NULL COMMENT '原始文件名（仅展示；可能含路径分隔符，不许直接拼进存储路径）',
+  clean_name   VARCHAR(255)  NOT NULL COMMENT '清洗后文件名（只取末段 + 去危险字符），落盘用这个',
+  ext          VARCHAR(16)   NOT NULL COMMENT '魔数嗅探后的真实扩展名，不是用户给的扩展名',
+  mime         VARCHAR(64)   NOT NULL DEFAULT '' COMMENT 'MIME 类型',
+  size         BIGINT        NOT NULL DEFAULT 0 COMMENT '字节数',
+  sha256       CHAR(64)      NOT NULL DEFAULT '' COMMENT '文件内容 sha256，用于去重与校验',
+  storage_path VARCHAR(512)  NOT NULL COMMENT '原文件落盘绝对路径（不在 nginx 静态目录下）',
+  text_path    VARCHAR(512)  NULL     COMMENT '抽取文本 sidecar 路径（放 text/ 子目录，避免与原文件同名覆盖）',
+  chars        INT           NULL     COMMENT '抽取出的字符数；NULL=未解析，0=解析了但内容为空',
+  parse_status TINYINT       NOT NULL DEFAULT 0 COMMENT '0=未解析 1=成功 2=失败',
+  parse_error  TEXT          NULL     COMMENT '失败原因摘要（如「无文本层」「无视觉模型」）；用 TEXT 防超长',
+  uploader     VARCHAR(32)   NOT NULL DEFAULT '' COMMENT '上传人（越哥 / 角色正名）',
+  created_at   DATETIME      NOT NULL COMMENT '上传时间（显式写入，不用 now 自动生成）',
+  PRIMARY KEY (id),
+  KEY idx_dispatch_attachment_order (order_no, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='派单附件元数据：文件在磁盘，本表只存元数据与抽取结果';
 
 -- ============================================================
 -- 完成

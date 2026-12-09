@@ -9,8 +9,8 @@ import org.springframework.core.env.Environment;
 
 @SpringBootApplication
 @MapperScan("com.exphub.mapper")
-// 2026-11-07：登录失败计数的 @Scheduled 过期清理需要它。
-// 全项目仅 LoginAttemptService 一个 @Scheduled，启用后只多一个单线程调度器。
+// 2026-11-07：登录失败计数的 @Scheduled 过期清理需要它（W-20261209-000030 又加了归档任务，
+// 默认 enabled=false，DDL 窗口确认前不注册执行）。启用后只多一个单线程调度器。
 @org.springframework.scheduling.annotation.EnableScheduling
 public class ExpHubApplication {
 

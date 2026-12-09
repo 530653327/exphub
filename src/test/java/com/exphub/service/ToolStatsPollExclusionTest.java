@@ -92,12 +92,41 @@ class ToolStatsPollExclusionTest {
         String body = SourceScan.methodBody(tools, "public String getToolStats(");
         assertTrue(!body.isEmpty(), "getToolStats 方法体没取到（签名变了？）——守卫不能静默放行");
         assertTrue(body.contains("ToolPollPolicy.explain("), "MCP 工具自己拼了口径说明（必须共用 explain）");
-        assertTrue(body.contains("ToolPollPolicy.isPollExcludedTool(t)"),
-                "MCP 的 neverCalled 没跳过 mail_start：它会出现在「从未被调用」清单里");
+        // 2026-12-09（W-20261209-000030 B1）：零调用差集收敛到 ToolStatsService 一处，
+        // get_tool_stats 与页面 /api/tool-stats/summary 共用 getDashboard。
+        assertTrue(body.contains("toolStatsService.getDashboard(d)"),
+                "get_tool_stats 没走 ToolStatsService（口径会与页面分裂）");
+        assertTrue(body.contains("不计入统计的工具历史行"), "回执缺「不计入统计的工具历史行」一节");
 
         String page = read("src/main/resources/templates/tool-stats.html");
         assertTrue(page.contains("excluded.text"), "页面没渲染统一口径说明");
         assertTrue(page.contains("历史轮询记录仍按行排除"), "页面没说明历史轮询记录仍按行排除（信箱已下线）");
+    }
+
+    @Test
+    @DisplayName("榜与总览按当前注册表过滤：已下线工具不进榜，历史行单独计数不删")
+    void rankingAndTotalsFilterByRegistry() throws Exception {
+        String svc = read("src/main/java/com/exphub/service/ToolStatsService.java");
+        assertTrue(svc.contains("getToolTotalsByTool()"), "没取按工具分组的全量统计，无法拆「当前工具/已下线历史行」");
+        assertTrue(svc.contains("retiredTools"), "没有已下线工具清单：榜上还会混进 mail_thread 这类已删工具");
+        assertTrue(svc.contains("retiredTotal"), "已下线历史行没有单独计数：总数还是会混算");
+        assertTrue(svc.contains("todayCurrent") && svc.contains("todayRetiredCalls"),
+                "「今日」也要拆口径，否则一个数里混着已下线工具的调用");
+        // SQL 兜底没同步时的 Java 二次过滤：配置新增特例必须被 includedRows 兜住
+        assertTrue(svc.contains("includedRows"), "没有 Java 二次过滤：配置新增按行排除工具后榜会被 SQL 旧口径放进来");
+    }
+
+    @Test
+    @DisplayName("排除规则配置化：mode/原因/生效时间必须有出处，回执能报口径不一致")
+    void pollExclusionRulesAreConfigurable() throws Exception {
+        String policy = read("src/main/java/com/exphub/service/ToolPollPolicy.java");
+        assertTrue(policy.contains("EXCLUDE_POLL_SQL ="), "SQL 兜底常量被移除：MyBatis @Select 拼不了运行时变量");
+        assertTrue(policy.contains("tool_name IS NULL"), "SQL 兜底丢了业务行短路（NULL 三值逻辑会过滤掉全部业务行）");
+        assertTrue(policy.contains("rulesText()"), "规则清单没有唯一文本出处");
+        assertTrue(policy.contains("sqlFallbackMismatch"), "SQL 兜底没同步时的口径不一致必须能被报出来");
+
+        String svc = read("src/main/java/com/exphub/service/ToolStatsService.java");
+        assertTrue(svc.contains("rulesText()"), "看板没带规则清单：mode/原因/生效时间只留在代码里就等于没做");
     }
 
     @Test

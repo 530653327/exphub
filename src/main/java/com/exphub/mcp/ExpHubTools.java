@@ -80,6 +80,10 @@ public class ExpHubTools {
     @Autowired
     private CallLogService callLogService;
 
+    /** 工具统计的**唯一口径实现**（2026-12-09 W-20261209-000030 B1：注册表过滤只在这里做一次）。 */
+    @Autowired
+    private com.exphub.service.ToolStatsService toolStatsService;
+
     @Autowired
     private McpToolRegistry mcpToolRegistry;
 
@@ -2702,7 +2706,7 @@ public class ExpHubTools {
      * <p>关键一项是 <b>从未被调用的已注册工具</b>：注册表 + 埋点两边一减就知道哪些工具从来没被用过 ——
      * 这是精简的第一手依据，比「我觉得这个没人用」可靠。
      */
-    @Tool(name = "get_tool_stats", description = "【只读】工具调用统计：总览、使用榜、每日趋势、**从未被调用的工具清单**。数据来自 call_logs，只统计不修改。**mail_start 历史哨兵轮询按行排除、dispatch_list 自 2026-11-19 起整条不写埋点**（两者都不在任何统计里，回执会报排除数），所以榜上看到的是「其余工具」的真实对比。")
+    @Tool(name = "get_tool_stats", description = "【只读】工具调用统计：总览、使用榜、每日趋势、**从未被调用的工具清单**。数据来自 call_logs，只统计不修改。**榜与累计总数按当前注册表过滤，已下线工具历史行单列不计入榜**；mail_start 历史哨兵轮询按行排除、dispatch_list 自 2026-11-19 起整条不写埋点（两者都不在任何统计里，回执会报排除数与规则）。")
     public String getToolStats(
             @ToolParam(description = "可选。统计最近几天，默认 7，上限 90", required = false) Integer days,
             @ToolParam(description = "可选。使用榜最多列几个工具，默认 20，上限 50", required = false) Integer limit) {
@@ -2710,68 +2714,69 @@ public class ExpHubTools {
             int d = (days == null || days < 1) ? 7 : Math.min(days, 90);
             int n = (limit == null || limit < 1) ? 20 : Math.min(limit, 50);
 
-            Map<String, Object> overview = callLogService.getToolOverview();
-            List<Map<String, Object>> ranking = callLogService.getToolRanking(d);
-            List<Map<String, Object>> trend = callLogService.getToolDailyTrend(d);
-            Map<String, Object> pollStats = callLogService.getMailStartPollStats(d);
-            Map<String, String> registered = mcpToolRegistry.getTools();
-
-            // 先收集「窗口内被调用过」的工具名：总览那行要用它解释「有调用 > 已注册」的情况
-            java.util.Set<String> called = new java.util.LinkedHashSet<>();
-            for (Map<String, Object> m : ranking) {
-                Object t = firstNonNull(m, "toolName", "tool_name");
-                if (t != null) called.add(String.valueOf(t));
-            }
+            // 口径只在 ToolStatsService 实现一次：页面 /api/tool-stats/summary 与本工具共用同一份数据。
+            Map<String, Object> dash = toolStatsService.getDashboard(d);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> overview = (Map<String, Object>) dash.get("overview");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> ranking = (List<Map<String, Object>>) dash.get("ranking");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> trend = (List<Map<String, Object>>) dash.get("trend");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> retired = (List<Map<String, Object>>) dash.get("retiredWindow");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> zeroTools = (List<Map<String, Object>>) dash.get("zeroTools");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> excluded = (Map<String, Object>) dash.get("excluded");
+            if (overview == null) overview = new java.util.HashMap<>();
+            if (ranking == null) ranking = List.of();
+            if (trend == null) trend = List.of();
+            if (retired == null) retired = List.of();
+            if (zeroTools == null) zeroTools = List.of();
+            if (excluded == null) excluded = new java.util.HashMap<>();
 
             StringBuilder sb = new StringBuilder();
             sb.append("📊 **工具调用统计**（近 ").append(d).append(" 天｜数据源 call_logs.action='TOOL'）\n\n");
-            sb.append("**总览**: 总调用 ").append(val(overview, "total"))
+            sb.append("**总览（当前注册工具）**: 累计调用 ").append(val(overview, "total"))
               .append("｜今日 ").append(val(overview, "today"))
+              .append("（已下线历史行今日另计 ").append(val(overview, "todayRetiredCalls")).append(" 次，不混入）")
               .append("｜成功 ").append(val(overview, "successCalls"))
               .append("｜平均耗时 ").append(val(overview, "avgCostMs")).append(" ms")
               .append("｜**有调用的工具 ").append(val(overview, "activeTools"))
-              .append(" / 已注册 ").append(registered.size()).append("**");
-            // 已下线/改名的旧工具（mail_thread、mail_send…）历史行还在窗口里，会让「有调用」大于注册表。
-            // 不解释一句，这一行本身就是一个自相矛盾的数字。
-            java.util.List<String> stale = new java.util.ArrayList<>();
-            for (String t : called) {
-                if (!registered.containsKey(t)) stale.add(t);
-            }
-            if (!stale.isEmpty()) {
-                sb.append("（多出的 ").append(stale.size()).append(" 个是注册表里已经没有的旧工具：")
-                  .append(String.join("、", stale.size() > 6 ? stale.subList(0, 6) : stale))
-                  .append(stale.size() > 6 ? "…" : "")
-                  .append(" —— 它们只剩窗口内的历史行，滑出窗口就归零）");
-            }
-            sb.append("\n");
+              .append(" / 已注册 ").append(val(overview, "registrySize")).append("**\n");
 
-            long polls = pollStats == null ? 0L : num(firstNonNull(pollStats, "polls", "POLLS"));
-            long realCalls = pollStats == null ? 0L : num(firstNonNull(pollStats, "realCalls", "REALCALLS"));
-            long unclassified = pollStats == null ? 0L : num(firstNonNull(pollStats, "unclassified", "UNCLASSIFIED"));
-            Map<String, Object> excludedStats = callLogService.getStatsExcludedToolStats(d);
-            long dispatchCalls = excludedStats == null ? 0L : num(firstNonNull(excludedStats, "calls", "CALLS"));
-            Object lastAt = excludedStats == null ? null : firstNonNull(excludedStats, "lastCallAt", "LASTCALLAT");
-            String dispatchLastAt = shortStamp(lastAt);
+            // B1：已下线/改名工具的历史行单独一节，榜与总数都不再混算。历史行不删，是审计证据。
+            long retiredCalls = 0;
+            for (Map<String, Object> r : retired) retiredCalls += num(firstNonNull(r, "calls", "CALLS"));
+            sb.append("**不计入统计的工具历史行（已下线或停写埋点；不计入榜）**: ").append(retired.size())
+              .append(" 个工具 / 近 ").append(d).append(" 天 ").append(retiredCalls).append(" 次")
+              .append("（累计 ").append(val(overview, "retiredCalls")).append(" 次）\n");
+            if (!retired.isEmpty()) {
+                for (Map<String, Object> r : retired) {
+                    sb.append("- ").append(str(firstNonNull(r, "toolName", "TOOLNAME")))
+                      .append("：").append(num(firstNonNull(r, "calls", "CALLS"))).append(" 次")
+                      .append("（最后 ").append(str(firstNonNull(r, "lastCallAtText", "LASTCALLATTEXT"))).append("）\n");
+                }
+                sb.append("（历史行保留不删；滑出统计窗口自然归零，不是漏统计，也不是还有这个工具）\n");
+            }
+
             sb.append("**统计排除**: ")
-              .append(ToolPollPolicy.explain(polls, realCalls, unclassified, dispatchCalls, dispatchLastAt, d))
-              .append("\n");
+              .append(ToolPollPolicy.explain(
+                      num(firstNonNull(excluded, "polls", "POLLS")),
+                      num(firstNonNull(excluded, "realCalls", "REALCALLS")),
+                      num(firstNonNull(excluded, "unclassified", "UNCLASSIFIED")),
+                      num(firstNonNull(excluded, "dispatchListCalls", "DISPATCHLISTCALLS")),
+                      shortStamp(firstNonNull(excluded, "dispatchListLastAt", "DISPATCHLISTLASTAT")), d))
+              .append("\n**排除规则**: ").append(ToolPollPolicy.rulesText()).append("\n");
 
-            java.util.List<String> neverCalled = new java.util.ArrayList<>();
-            for (String t : registered.keySet()) {
-                // 不计统计的工具不许进「从未被调用」：
-                // mail_start 是历史调用量最大的（只按下线后的口径排除），
-                // dispatch_list 从 2026-11-19 起干脆不写埋点 —— 它每回合都在被调，
-                // 列成「精简候选」是彻底的误导。
-                if (ToolPollPolicy.isPollExcludedTool(t) || ToolPollPolicy.isStatsExcludedTool(t)) continue;
-                if (telemetryPolicy != null && telemetryPolicy.isSkipped(t)) continue;
-                if (!called.contains(t)) neverCalled.add(t);
-            }
             sb.append("\n**从未被调用（近 ").append(d).append(" 天，共 ")
-              .append(neverCalled.size()).append(" 个）**");
-            if (neverCalled.isEmpty()) {
+              .append(zeroTools.size()).append(" 个）**");
+            if (zeroTools.isEmpty()) {
                 sb.append("：无\n");
             } else {
-                sb.append("：").append(String.join("、", neverCalled)).append("\n");
+                java.util.List<String> names = new java.util.ArrayList<>();
+                for (Map<String, Object> z : zeroTools) names.add(str(firstNonNull(z, "toolName", "TOOLNAME")));
+                sb.append("：").append(String.join("、", names)).append("\n");
                 sb.append("（**这是精简的第一手依据**：先看这些是不是与别的工具能力重叠；"
                         + "但「近 N 天没调用」不等于「该删」—— 低频但关键的运维工具也会落在这里，"
                         + "所以至少看满 7 天再决定）\n");
@@ -2779,16 +2784,15 @@ public class ExpHubTools {
 
             sb.append("\n**使用榜（前 ").append(n).append("）**\n");
             if (ranking.isEmpty()) {
-                sb.append("（近 ").append(d).append(" 天没有任何工具调用记录）\n");
+                sb.append("（近 ").append(d).append(" 天没有任何当前工具的调用记录）\n");
             } else {
                 sb.append("| # | 工具 | 调用 | 成功率 | 平均耗时 | 最大 | 最后调用 | 调用者 |\n");
                 sb.append("|---|---|---|---|---|---|---|---|\n");
                 int i = 1;
                 for (Map<String, Object> m : ranking) {
                     if (i > n) break;
-                    Object calls = firstNonNull(m, "calls", "CALLS");
-                    Object succ = firstNonNull(m, "successCalls", "SUCCESSCALLS");
-                    long c = num(calls), s = num(succ);
+                    long c = num(firstNonNull(m, "calls", "CALLS"));
+                    long s = num(firstNonNull(m, "successCalls", "SUCCESSCALLS"));
                     String rate = c > 0 ? Math.round(s * 100.0 / c) + "%" : "-";
                     sb.append("| ").append(i++).append(" | ").append(str(firstNonNull(m, "toolName", "TOOLNAME")))
                       .append(" | ").append(c).append(" | ").append(rate)
@@ -2812,11 +2816,10 @@ public class ExpHubTools {
             }
 
             sb.append("\n⚠️ 口径：`action='TOOL'` 由工具调用切面写入；**没有经过 MCP 的调用不会出现在这里**。"
+                    + "榜与累计总数已按当前注册表过滤，不在统计口径的工具历史行单列（不删、不计入榜）；"
                     + "「有调用的工具数」按近 ").append(d).append(" 天算，总数按注册表算 —— 两个数不同源，别相减去推别的结论。")
-              .append("mail_start 已于 2026-11-16 下线，历史轮询记录按行排除，既不在使用榜、也不在「从未被调用」清单里；")
-              .append("它的真实读信仍计入上面的总调用与成功率。")
-              .append("dispatch_list 自 2026-11-19 起**整条不写埋点**（每回合都调，7 天 4.5 万次会把其它工具压成噪音），")
-              .append("所以它既不占榜也不进「从未被调用」；想知道哨兵还在不在开工，看派单列表，不看这里。\n");
+                    .append("mail_start 的真实读信仍计入；dispatch_list 自 2026-11-19 起**整条不写埋点**，")
+                    .append("想知道哨兵还在不在开工，看派单列表，不看这里。\n");
             return sb.toString();
         } catch (Exception e) {
             log.error("ExpHubTools.getToolStats: FAILED", e);
@@ -2824,7 +2827,6 @@ public class ExpHubTools {
             return "查询工具统计失败: " + e.getClass().getName() + " - " + e.getMessage();
         }
     }
-
     /** 取第一个非空键（MyBatis 返回的 map 键大小写随数据库/驱动变化，不能硬编码一种） */
     private static Object firstNonNull(Map<String, Object> m, String... keys) {
         if (m == null) return null;

@@ -57,6 +57,7 @@ class MainEntrySmokeTest {
     @Mock private DocService docService;
     @Mock private DocTemplateService templateService;
     @Mock private CallLogService callLogService;
+    @Mock private com.exphub.service.ToolStatsService toolStatsService;
     @Mock private McpToolRegistry mcpToolRegistry;
     @Mock private ProjectService projectService;
     @Mock private ReviewCandidateService reviewCandidateService;
@@ -86,6 +87,7 @@ class MainEntrySmokeTest {
         lenient().when(callLogService.getToolOverview()).thenReturn(Map.of());
         lenient().when(callLogService.getToolRanking(anyInt())).thenReturn(List.of());
         lenient().when(callLogService.getToolDailyTrend(anyInt())).thenReturn(List.of());
+        lenient().when(toolStatsService.getDashboard(anyInt())).thenReturn(Map.of());
         lenient().when(mcpToolRegistry.getTools()).thenReturn(Map.of());
         lenient().when(projectService.listProjects()).thenReturn(List.of());
         lenient().when(similarityService.checkOnCreate(any()))

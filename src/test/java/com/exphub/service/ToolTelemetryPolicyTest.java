@@ -87,12 +87,7 @@ class ToolTelemetryPolicyTest {
         String zeroLoop = between(svc, "// 3. 零调用工具", "overview.put(\"zeroTools\"");
         assertTrue(zeroLoop.contains("ToolPollPolicy.isStatsExcludedTool(entry.getKey())"),
                 "看板的零调用差集没跳过 dispatch_list: " + zeroLoop);
-
-        String tools = read("src/main/java/com/exphub/mcp/ExpHubTools.java");
-        String neverCalled = between(tools, "java.util.List<String> neverCalled", "sb.append(\"\\n**从未被调用");
-        assertTrue(neverCalled.contains("ToolPollPolicy.isStatsExcludedTool(t)"),
-                "get_tool_stats 的 neverCalled 没跳过 dispatch_list: " + neverCalled);
-        assertTrue(neverCalled.contains("telemetryPolicy.isSkipped(t)"),
-                "配置里新增的跳过工具也必须自动生效，否则改配置还得改代码: " + neverCalled);
+        assertTrue(zeroLoop.contains("telemetryPolicy.isSkipped(entry.getKey())"),
+                "配置里新增的跳过工具也必须自动生效，否则改配置还得改代码: " + zeroLoop);
     }
 }
