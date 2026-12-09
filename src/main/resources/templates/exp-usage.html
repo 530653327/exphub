@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments/head :: head('经验使用统计 - 经验阁 ExpHub')}"/>
+</head>
+<body>
+    <div th:replace="~{fragments/sidebar :: nav('exp-usage')}"></div>
+
+    <div class="main-content">
+        <div class="topbar page-head">
+            <div class="page-title-wrap">
+                <h4 class="page-title"><i class="fas fa-bullseye"></i>经验使用统计</h4>
+                <div class="page-sub">哪条经验真被用过 —— 搜出（HIT）／点开（READ）／反馈（FEEDBACK）</div>
+            </div>
+            <div class="page-actions">
+                <a class="day-btn" th:classappend="${days == 7} ? 'on'" th:href="@{/exp-usage(days=7)}">近 7 天</a>
+                <a class="day-btn" th:classappend="${days == 30} ? 'on'" th:href="@{/exp-usage(days=30)}">近 30 天</a>
+                <a class="day-btn" th:classappend="${days == 90} ? 'on'" th:href="@{/exp-usage(days=90)}">近 90 天</a>
+            </div>
+        </div>
+
+        <!-- KPI -->
+        <div class="row mb-3">
+            <div class="col-md-3 mb-3">
+                <div class="stat-card bg-gradient-primary">
+                    <i class="fas fa-search icon"></i>
+                    <div>
+                        <div class="number" th:text="${overview != null ? overview.totalHits : 0}">0</div>
+                        <div class="label">被搜出次数（HIT）</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="stat-card bg-gradient-success">
+                    <i class="fas fa-book-open icon"></i>
+                    <div>
+                        <div class="number" th:text="${overview != null ? overview.totalReads : 0}">0</div>
+                        <div class="label">被点开次数（READ）</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="stat-card bg-gradient-warning">
+                    <i class="fas fa-thumbs-up icon"></i>
+                    <div>
+                        <div class="number">
+                            <span th:text="${overview != null ? overview.totalUseful : 0}">0</span><span style="font-size:0.9rem"> / <span th:text="${overview != null ? overview.totalFeedback : 0}">0</span></span>
+                        </div>
+                        <div class="label">反馈有用 / 总反馈</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="stat-card bg-gradient-dark">
+                    <i class="fas fa-ghost icon"></i>
+                    <div>
+                        <div class="number" th:text="${overview != null ? overview.neverHitDocs : 0}">0</div>
+                        <div class="label">从未被搜出的活跃经验</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="hint-box mb-4">
+            <b>怎么看这块看板：</b>
+            <b>被搜出（HIT）</b>= search_experience 返回时记录的命中（每次只记前 10 条）；
+            <b>被点开（READ）</b>= get_experience_detail / batch_get 真读了正文 —— <b>点开才是真用了</b>，搜出来可能只是扫过标题。
+            榜单按「被点开次数」排序，不是按被搜出次数。
+            <b>从未被搜出的活跃经验</b> = 活跃经验总数（<span th:text="${overview != null ? overview.activeTotal : 0}">0</span>）
+            减去窗口内被搜出过的经验数 —— 这些连搜索都召不回来，比「没人点」更值得关注。
+            <br>
+            <b>数据口径：</b>明细只追加、从上线起算，<b>不回填存量</b>；首次埋点
+            <span th:if="${earliestAt != null}" th:text="${#temporals.format(earliestAt, 'yyyy-MM-dd HH:mm')}">-</span>
+            <span th:if="${earliestAt == null}">尚无</span>，累计
+            <span th:text="${logTotal != null ? logTotal : 0}">0</span> 条明细。
+            窗口只影响榜单与趋势；写库失败一律吞掉，不影响工具返回。
+            <b>本看板只出度量，不据此删任何东西。</b>
+        </div>
+
+        <!-- 使用榜 -->
+        <div class="card list-card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="fas fa-ranking-star mr-2" style="color:var(--brand)"></i>经验使用榜（近 <span th:text="${days}">30</span> 天，按被点开次数排序）</h5>
+                <span class="page-sub">共 <span th:text="${#lists.size(ranking)}">0</span> 条</span>
+            </div>
+            <div class="card-body p-0">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th style="width:40px;">#</th>
+                            <th>经验</th>
+                            <th style="width:90px;">被搜出</th>
+                            <th style="width:90px;">被点开</th>
+                            <th style="width:100px;">转化率</th>
+                            <th style="width:110px;">反馈(有用/总)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="row, stat : ${ranking}">
+                            <td th:text="${stat.count}">1</td>
+                            <td>
+                                <a th:href="@{/docs/{id}(id=${row.docId})}" th:text="'【ID:' + ${row.docId} + '】' + ${row.title}">-</a>
+                                <span th:if="${row.category != null}" class="text-muted" style="font-size:0.8rem;" th:text="' · ' + ${row.category}"></span>
+                            </td>
+                            <td th:text="${row.hits}">0</td>
+                            <td><span class="font-weight-bold" th:text="${row.reads}">0</span></td>
+                            <td th:text="${row.conversionRateText != null ? row.conversionRateText + '%' : '—'}">—</td>
+                            <td th:text="${row.useful} + ' / ' + ${row.feedbackTotal}">0 / 0</td>
+                        </tr>
+                        <tr th:if="${#lists.isEmpty(ranking)}">
+                            <td colspan="6" class="text-center text-muted py-4">
+                                窗口期内还没有使用记录（埋点从本版本上线后开始生效）
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 趋势 -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="fas fa-chart-line text-primary mr-2"></i>每日被搜出 / 被点开趋势</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="usageTrendChart" height="70"></canvas>
+            </div>
+        </div>
+
+        <div class="row">
+            <!-- 被搜出但没人点开 -->
+            <div class="col-md-6">
+                <div class="card list-card mb-4">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-eye-slash text-warning mr-2"></i>被搜出但从没人点开</h5>
+                    </div>
+                    <div class="card-body p-0">
+                        <table class="table">
+                            <thead>
+                                <tr><th>经验</th><th style="width:90px;">被搜出</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="row : ${hitButNoRead}">
+                                    <td><a th:href="@{/docs/{id}(id=${row.docId})}" th:text="'【ID:' + ${row.docId} + '】' + ${row.title}">-</a></td>
+                                    <td th:text="${row.hits}">0</td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(hitButNoRead)}">
+                                    <td colspan="2" class="text-center text-muted py-3">暂无 —— 搜出的经验都被点开过</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 被点开但从没被搜出 -->
+            <div class="col-md-6">
+                <div class="card list-card mb-4">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-search-off text-danger mr-2"></i>被点开但从没被搜出</h5>
+                    </div>
+                    <div class="card-body p-0">
+                        <table class="table">
+                            <thead>
+                                <tr><th>经验</th><th style="width:90px;">被点开</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="row : ${readButNoHit}">
+                                    <td><a th:href="@{/docs/{id}(id=${row.docId})}" th:text="'【ID:' + ${row.docId} + '】' + ${row.title}">-</a></td>
+                                    <td th:text="${row.reads}">0</td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(readButNoHit)}">
+                                    <td colspan="2" class="text-center text-muted py-3">暂无</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script th:src="@{/lib/jquery/jquery.min.js}"></script>
+    <script th:src="@{/lib/bootstrap/bootstrap.bundle.min.js}"></script>
+    <script th:src="@{/lib/chartjs/chart.umd.min.js}"></script>
+    <script th:inline="javascript">
+        var trend = /*[[${trend}]]*/ [];
+        if (window.ExpHubTheme) {
+            var cd = window.ExpHubTheme.chartDefaults();
+            Chart.defaults.color = cd.color;
+            Chart.defaults.borderColor = cd.grid;
+        }
+        var ctx = document.getElementById('usageTrendChart').getContext('2d');
+        var labels = trend.map(function (d) { return String(d.statDate).substring(0, 10); });
+        var hits = trend.map(function (d) { return d.hits; });
+        var reads = trend.map(function (d) { return d.reads; });
+
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    { label: '被搜出', data: hits, borderColor: '#667eea',
+                      backgroundColor: 'rgba(102,126,234,0.12)', fill: true, tension: 0.3 },
+                    { label: '被点开', data: reads, borderColor: '#28a745',
+                      backgroundColor: 'rgba(40,167,69,0.10)', fill: false, tension: 0.3 }
+                ]
+            },
+            options: { responsive: true, interaction: { mode: 'index', intersect: false },
+                plugins: { legend: { position: 'top' } },
+                scales: { y: { beginAtZero: true } } }
+        });
+    </script>
+</body>
+</html>

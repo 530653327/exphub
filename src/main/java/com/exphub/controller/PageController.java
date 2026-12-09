@@ -52,6 +52,9 @@ public class PageController extends BaseController {
     private ToolStatsService toolStatsService;
 
     @Autowired
+    private com.exphub.service.ExpUsageService expUsageService;
+
+    @Autowired
     private ReviewCandidateService reviewCandidateService;
 
     @Autowired
@@ -386,6 +389,30 @@ public class PageController extends BaseController {
         model.addAttribute("days", window);
         model.addAttribute("lowFreqThreshold", data.get("lowFreqThreshold"));
         return "tool-stats";
+    }
+
+    // 经验使用看板（哪条经验真被用过：HIT / READ / FEEDBACK，W-20261209-000024）
+    @GetMapping("/exp-usage")
+    public String expUsage(HttpSession session, Model model, HttpServletRequest request,
+                           @RequestParam(value = "days", defaultValue = "30") int days) {
+        User user = (User) session.getAttribute("user");
+        if (user == null) return "redirect:/login";
+
+        addContextPath(model, request);
+        model.addAttribute("active", "exp-usage");
+        model.addAttribute("pageTitle", "经验使用统计");
+
+        int window = (days < 1 || days > 365) ? 30 : days;
+        Map<String, Object> data = expUsageService.getDashboard(window);
+        model.addAttribute("overview", data.get("overview"));
+        model.addAttribute("ranking", data.get("ranking"));
+        model.addAttribute("hitButNoRead", data.get("hitButNoRead"));
+        model.addAttribute("readButNoHit", data.get("readButNoHit"));
+        model.addAttribute("trend", data.get("trend"));
+        model.addAttribute("days", data.get("days"));
+        model.addAttribute("earliestAt", data.get("earliestAt"));
+        model.addAttribute("logTotal", data.get("logTotal"));
+        return "exp-usage";
     }
 
     // 模板管理

@@ -14,7 +14,7 @@
   底部两项原来用 position:absolute 钉死，菜单一长就盖住上方条目，改成流式 .nav-foot。
 
   改菜单只改这里。调用：<div th:replace="~{fragments/sidebar :: nav('docs')}"></div>
-  参数 active 取：dashboard / docs / projects / dispatch / dispatch-events / dispatch-burndown / assistants / logs / tool-stats / templates / profile
+  参数 active 取：dashboard / docs / projects / dispatch / dispatch-events / dispatch-burndown / assistants / logs / tool-stats / exp-usage / templates / profile
   （dispatch-events / dispatch-burndown 是派单组下的操作流水页与燃尽图页，2026-11-20 加入）
 -->
 <div th:fragment="nav(active)" class="sidebar">
@@ -41,6 +41,8 @@
         <i class="fas fa-history"></i><span>调用日志</span></a>
     <a th:href="@{/tool-stats}" th:classappend="${active == 'tool-stats'} ? 'active'">
         <i class="fas fa-tools"></i><span>工具统计</span></a>
+    <a th:href="@{/exp-usage}" th:classappend="${active == 'exp-usage'} ? 'active'">
+        <i class="fas fa-bullseye"></i><span>经验使用</span></a>
     <a th:href="@{/templates}" th:classappend="${active == 'templates'} ? 'active'">
         <i class="fas fa-file-alt"></i><span>模板管理</span></a>
 

@@ -36,6 +36,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * ExpHub MCP 工具类
@@ -100,6 +101,15 @@ public class ExpHubTools {
 
     @Autowired
     private SimilarityService similarityService;
+
+    /** 经验使用埋点（W-20261209-000024）；required=false 让单测不注入时也能照常跑 */
+    @Autowired(required = false)
+    private com.exphub.service.ExpUsageService expUsageService;
+
+    /** 生成一次 search 的批次号（HIT 明细共用），仅用于埋点关联 */
+    private static String newUsageBatchId() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 32);
+    }
 
     /**
      * 获取当前调用者权限信息
@@ -203,6 +213,13 @@ public class ExpHubTools {
 
         if (doc == null) {
             return "未找到ID为" + id + "的经验";
+        }
+
+        // W-20261209-000024：READ 埋点（点开即真用了），吞异常不影响返回
+        try {
+            if (expUsageService != null) expUsageService.recordRead(id);
+        } catch (Exception ignored) {
+            log.debug("getExperienceDetail: READ 埋点 skipped err={}", ignored.getMessage());
         }
 
         StringBuilder sb = new StringBuilder();
@@ -985,6 +1002,22 @@ public class ExpHubTools {
             int fromIdx = bounds[0], toIdx = bounds[1];
             java.util.List<Doc> pageDocs = docs.subList(fromIdx, toIdx);
             boolean briefMode = Boolean.TRUE.equals(brief);
+
+            // W-20261209-000024：经验使用埋点 HIT —— 只记本次展示的前 10 条（第 11 名以后没人看）。
+            // 埋点是纯副作用：整段 try-catch 吞掉，service 内部还有一层 REQUIRES_NEW + 吞异常，
+            // 双保险确保埋点失败绝不影响搜索返回。firstRank = fromIdx+1 与回执展示位次一致。
+            try {
+                if (expUsageService != null && !pageDocs.isEmpty()) {
+                    java.util.List<Long> hitIds = new ArrayList<>();
+                    int take = Math.min(pageDocs.size(), com.exphub.service.ExpUsageService.HIT_TOP_N);
+                    for (int i = 0; i < take; i++) {
+                        hitIds.add(pageDocs.get(i).getId());
+                    }
+                    expUsageService.recordHit(newUsageBatchId(), hitIds, fromIdx + 1, query);
+                }
+            } catch (Exception ignored) {
+                log.debug("searchExperience: HIT 埋点 skipped err={}", ignored.getMessage());
+            }
 
             // 「匹配总数」与「召回池大小」是两回事：limit=5 时池子只有 5 条，
             // 但库里可能匹配 138 条。翻页提示必须按匹配总数判断，否则 limit 一调小
@@ -1782,6 +1815,13 @@ public class ExpHubTools {
             }
 
             Doc updated = docService.reportResult(id, helpful, feedback);
+
+            // W-20261209-000024：FEEDBACK 埋点（结构化「帮没帮上」，看板算反馈率用），吞异常不影响返回
+            try {
+                if (expUsageService != null) expUsageService.recordFeedback(id, helpful);
+            } catch (Exception ignored) {
+                log.debug("reportExperienceResult: FEEDBACK 埋点 skipped err={}", ignored.getMessage());
+            }
 
             StringBuilder sb = new StringBuilder();
             if (helpful) {
@@ -3441,6 +3481,12 @@ public class ExpHubTools {
                     continue;
                 }
                 got++;
+                // W-20261209-000024：batch_get 读到的每篇都算一次点开（READ 埋点，吞异常）
+                try {
+                    if (expUsageService != null) expUsageService.recordRead(id);
+                } catch (Exception ignored) {
+                    log.debug("batchGet: READ 埋点 skipped err={}", ignored.getMessage());
+                }
                 sb.append("## ").append(i + 1).append(".\n");
                 // 复用详情页头部与存疑横幅 —— 这两块是 RenderArtifactStripper 按字面前缀白名单认的，
                 // 这里另写一套措辞，迟早与剥离规则对不上（那是把提示语固化进正文的经典路径）
