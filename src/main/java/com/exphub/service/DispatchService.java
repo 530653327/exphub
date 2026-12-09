@@ -96,6 +96,9 @@ public class DispatchService {
             // 与应龙/蛟龙同款根因：dispatch_list 按 code 匹配 assignee='夫诸' 必然落空。
             // 别名与 ASSIGNABLE_ROLES 必须同步加，否则后台也选不到它。
             java.util.Map.entry("fuzhu", "夫诸"),
+            // 2026-12-09 W-20261209-000021：朏朏（feifei，erp 项目 36）上岗，code 必须先归一成汉字，
+            // 否则 dispatch_list(role='feifei') 按字面匹配 assignee='朏朏' 必然落空。
+            java.util.Map.entry("feifei", "朏朏"),
             java.util.Map.entry("yuege", "越哥"),
             java.util.Map.entry("human", "越哥"));
 
@@ -1698,7 +1701,7 @@ public class DispatchService {
      */
     public static final List<String> ASSIGNABLE_ROLES = List.of(
             "白泽", "烛龙", "貔貅", "睚眦", "麒麟", "凤凰",
-            "重明鸟", "九尾狐", "帝江", "穷奇", "陆吾", "饕餮", "应龙", "蛟龙", "夫诸");
+            "重明鸟", "九尾狐", "帝江", "穷奇", "陆吾", "饕餮", "应龙", "蛟龙", "夫诸", "朏朏");
 
     /**
      * 审核通过：REVIEWING → READY。
